@@ -23,6 +23,7 @@
  */
 
 #include <sgl_core.h>
+#include <sgl_anim.h>
 #include <sgl_draw.h>
 #include <sgl_math.h>
 #include <sgl_log.h>
@@ -282,11 +283,113 @@ static void sgl_spectrum_draw_peak(sgl_surf_t *surf, const sgl_spectrum_t *spect
     }
 }
 
+/**
+ * @brief fixed looping animation callback, drops every peak cap at a
+ *        constant speed measured in pixels per animation sweep
+ * @param anim animation object, anim->data is the spectrum object
+ * @param value animation phase, 0..SGL_SPECTRUM_HAT_ANIM_RANGE
+ * @return none
+ * @note path_cb only fires when the value changes, so the phase delta is a
+ *       direct measure of elapsed time. Accumulating it keeps the fall speed
+ *       independent of the frame rate AND of how often the user pushes new
+ *       bar values: the cap now falls even when no value is set at all.
+ */
+static void sgl_spectrum_hat_anim_cb(sgl_anim_t *anim, int32_t value)
+{
+    sgl_obj_t *obj = (sgl_obj_t *)anim->data;
+    sgl_spectrum_t *spectrum = sgl_container_of(obj, sgl_spectrum_t, obj);
+    int32_t delta = value - spectrum->hat_phase;
+    int32_t fall = 0;
+    int16_t top, i;
+    uint8_t cap_h;
+    sgl_area_t area;
+
+    spectrum->hat_phase = value;
+    if (delta < 0) {
+        delta += SGL_SPECTRUM_HAT_ANIM_RANGE;      /* sawtooth wrapped */
+    }
+    if (delta <= 0 || spectrum->peak_fall == 0 ||
+        !(spectrum->bar_mode & SGL_SPECTRUM_MODE_HAT_FLAG)) {
+        return;
+    }
+
+    /* one pixel falls every RANGE/peak_fall phase units; the accumulator
+     * keeps the fractional part so a dropped frame does not slow it down */
+    spectrum->hat_fall_acc += (uint32_t)delta * spectrum->peak_fall;
+    while (spectrum->hat_fall_acc >= SGL_SPECTRUM_HAT_ANIM_RANGE) {
+        spectrum->hat_fall_acc -= SGL_SPECTRUM_HAT_ANIM_RANGE;
+        fall++;
+    }
+    if (fall <= 0) {
+        return;
+    }
+
+    cap_h = spectrum->bar_hat_height ? spectrum->bar_hat_height : 3;
+    top   = obj->coords.y2 - spectrum->bar_height;
+
+    for (i = 0; i < spectrum->bar_num; i++) {
+        int16_t peek_old = (int16_t)spectrum->bar_peek[i];
+        int16_t bar_now  = (int16_t)spectrum->bar_value[i];
+        int16_t peek_new;
+
+        if (peek_old <= bar_now) {
+            continue;                    /* cap already sits on the bar */
+        }
+        peek_new = peek_old - (int16_t)fall;
+        if (peek_new < bar_now) {
+            peek_new = bar_now;
+        }
+        spectrum->bar_peek[i] = (uint16_t)peek_new;
+
+        /* union of the old and new cap rects: from the old cap top down to
+         * the new cap bottom, so no stale cap pixels are left behind */
+        area.x1 = spectrum->bar_x[i];
+        area.x2 = area.x1 + spectrum->bar_width - 1;
+        area.y1 = sgl_max(top, obj->coords.y2 - (peek_old + (int16_t)cap_h));
+        area.y2 = obj->coords.y2 - peek_new - 1;
+        sgl_update_area(&area);
+    }
+}
+
+/**
+ * @brief create and start the widget-owned peak-cap fall animation
+ * @param spectrum spectrum widget
+ * @return none
+ * @note one animation lives as long as the widget does. It is allocated
+ *       dynamically because sgl_reset() frees every animation in the pool.
+ */
+static void sgl_spectrum_hat_anim_start(sgl_spectrum_t *spectrum)
+{
+    sgl_anim_t *anim = sgl_anim_create();
+
+    if (anim == NULL) {
+        SGL_LOG_ERROR("sgl_spectrum_create: hat animation alloc failed");
+        return;
+    }
+    sgl_anim_set_data(anim, &spectrum->obj);
+    sgl_anim_set_start_value(anim, 0);
+    sgl_anim_set_end_value(anim, SGL_SPECTRUM_HAT_ANIM_RANGE);
+    sgl_anim_set_act_duration(anim, SGL_SPECTRUM_HAT_ANIM_MS);
+    sgl_anim_set_path(anim, sgl_spectrum_hat_anim_cb, SGL_ANIM_PATH_LINEAR);
+    sgl_anim_start(anim, SGL_ANIM_REPEAT_LOOP);
+    spectrum->hat_anim = anim;
+}
+
 static void sgl_spectrum_construct_cb(sgl_surf_t *surf, sgl_obj_t *obj, sgl_event_t *evt)
 {
     sgl_spectrum_t *spectrum = sgl_container_of(obj, sgl_spectrum_t, obj);
     sgl_area_t clip;
 
+    if (evt->type == SGL_EVENT_DESTROYED) {
+        /* sgl_reset() or a caller may have removed it already - only free
+         * the animation we still own */
+        if (spectrum->hat_anim != NULL &&
+            sgl_anim_get_by_obj(obj) == spectrum->hat_anim) {
+            sgl_anim_delete(spectrum->hat_anim);
+        }
+        spectrum->hat_anim = NULL;
+        return;
+    }
     if (evt->type != SGL_EVENT_DRAW_MAIN) {
         return;
     }
@@ -352,9 +455,12 @@ sgl_obj_t* sgl_spectrum_create(sgl_obj_t* parent)
     spectrum->bar_mode        = SGL_SPECTRUM_MODE_BLOCK;
     spectrum->bar_gap         = 4;
     spectrum->bar_hat_height  = 3;
-    spectrum->peak_fall       = 1;
+    spectrum->peak_fall       = SGL_SPECTRUM_HAT_FALL_DEFAULT;
     spectrum->gap_auto        = 1;
     spectrum->align_center    = 1;
+
+    /* the cap fall no longer waits for a value update, start its own clock */
+    sgl_spectrum_hat_anim_start(spectrum);
 
     return obj;
 }
@@ -396,6 +502,8 @@ void sgl_spectrum_set_bar_number(sgl_obj_t *obj, uint16_t number)
  *       update costs O(delta) instead of O(widget height). With more than
  *       SGL_SPECTRUM_DIRTY_BAR_MAX bars the whole widget is marked dirty
  *       instead, since per-bar dirty areas would fragment too much.
+ *       The peak cap only rises here; its fall is driven by the widget's
+ *       own looping animation, so it also drops when no value is pushed.
  */
 void sgl_spectrum_set_bar_value(sgl_obj_t *obj, uint16_t index, uint16_t value)
 {
@@ -417,15 +525,11 @@ void sgl_spectrum_set_bar_value(sgl_obj_t *obj, uint16_t index, uint16_t value)
     peek_old = (int16_t)spectrum->bar_peek[index];
     peek_new = peek_old;
 
-    /* peak hold: rise instantly, fall by peak_fall px per update */
+    /* peak hold: rises instantly, the fixed hat animation owns the fall.
+     * Not dropping the cap here keeps its speed independent of how often
+     * the caller pushes data - including the "no new data at all" case. */
     if (new >= peek_old) {
         peek_new = new;
-    }
-    else if (spectrum->peak_fall > 0) {
-        peek_new = peek_old - (int16_t)spectrum->peak_fall;
-        if (peek_new < new) {
-            peek_new = new;
-        }
     }
     spectrum->bar_peek[index] = (uint16_t)(peek_new > 0 ? peek_new : 0);
 
@@ -570,13 +674,17 @@ void sgl_spectrum_set_gradient(sgl_obj_t *obj, bool enable)
 /**
  * @brief set the peak-hold fall speed
  * @param obj spectrum object
- * @param fall_px pixels the cap drops per value update, 0 holds forever
+ * @param fall_px pixels the cap drops per SGL_SPECTRUM_HAT_ANIM_MS,
+ *                0 holds the cap forever
  * @return none
+ * @note the fall is driven by the widget's built-in looping animation, so
+ *       the cap keeps dropping even when no new bar value is set.
  */
 void sgl_spectrum_set_peak_fall(sgl_obj_t *obj, uint8_t fall_px)
 {
     sgl_spectrum_t *spectrum = sgl_container_of(obj, sgl_spectrum_t, obj);
     spectrum->peak_fall = fall_px;
+    spectrum->hat_fall_acc = 0;
     sgl_obj_set_dirty(obj);
 }
 

@@ -131,10 +131,11 @@ void sgl_spectrum_examples(sgl_obj_t *parent)
     sgl_obj_set_pos(g_spec[2], gap + 2 * (w + gap), 180);
     sgl_obj_set_size(g_spec[2], w, h);
     sgl_spectrum_set_bar_number(g_spec[2], SPEC_BARS_LED);
-    sgl_spectrum_set_bar_mode(g_spec[2], SGL_SPECTRUM_MODE_BLOCK | SGL_SPECTRUM_MODE_GRADIENT);
+    sgl_spectrum_set_bar_mode(g_spec[2], SGL_SPECTRUM_MODE_BLOCK | SGL_SPECTRUM_MODE_GRADIENT | SGL_SPECTRUM_MODE_BAR_HAT);
     sgl_spectrum_set_bar_color(g_spec[2], sgl_rgb(120, 255, 140));
     sgl_spectrum_set_bar_color_low(g_spec[2], sgl_rgb(0, 120, 0));
-    sgl_spectrum_set_bar_hat_height(g_spec[2], 4);
+    sgl_spectrum_set_bar_hat_height(g_spec[2], 2);
+    sgl_spectrum_set_bar_hat_color(g_spec[2], sgl_rgb(255, 255, 0));
     sgl_spectrum_set_alpha(g_spec[2], 255);
 
     /* ---- 4. left-to-right gradient bars ---- */
