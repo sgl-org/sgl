@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src="SGL_logo.png" width="360" alt="SGL Logo"/>
+<img src="imgs/SGL_logo.png" width="360" alt="SGL Logo"/>
 
 # SGL —— Small Graphics Library
 

@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src="SGL_logo.png" width="360" alt="SGL Logo"/>
+<img src="imgs/SGL_logo.png" width="360" alt="SGL Logo"/>
 
 # SGL —— Small Graphics Library
 
@@ -624,5 +624,17 @@ SGL 基于 [MIT License](LICENSE) 开源，可免费用于商业项目。
 | [sgl.openbfdev.com](https://sgl.openbfdev.com) | **544602724** |
 
 **如果 SGL 对您的项目有帮助，欢迎点亮一个 ⭐ Star！**
+
+</div>
+
+---
+
+## 💖 赞助商
+
+<div align="center">
+
+<img src="imgs/img1.png" width="180" alt="慧勤智远"/>
+
+**慧勤智远**
 
 </div>
