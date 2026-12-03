@@ -48,15 +48,17 @@
  */
 #define SGL_SPECTRUM_MODE_HGRADIENT                (1 << 4)
 
-/* The peak-cap fall is driven by ONE fixed looping animation owned by the
- * widget. Its value is a 0..RANGE sawtooth used purely as a time base: one
- * full sweep lasts SGL_SPECTRUM_HAT_ANIM_MS, and peak_fall is the number of
- * pixels the cap drops per sweep. */
+/* ONE fixed looping animation owned by the widget drives the whole decay:
+ * every sweep it drops BOTH a bar and its floating peak cap. The caller only
+ * ever pushes a bar height with sgl_spectrum_set_bar_value(); this animation
+ * owns the fall. Its value is a 0..RANGE sawtooth used purely as a time base:
+ * one full sweep lasts SGL_SPECTRUM_HAT_ANIM_MS and peak_fall is the number
+ * of pixels both heights drop per sweep. */
 #define SGL_SPECTRUM_HAT_ANIM_MS                   (500)
 #define SGL_SPECTRUM_HAT_ANIM_RANGE                (360)
 
-/* default fall speed, pixels per animation sweep (0 = hold forever) */
-#define SGL_SPECTRUM_HAT_FALL_DEFAULT              (32)
+/* default fall speed for bars and caps, px per sweep (0 = freeze both) */
+#define SGL_SPECTRUM_HAT_FALL_DEFAULT              (64)
 
 /* maximum number of bars; all buffers are static so no dynamic memory */
 #define SGL_SPECTRUM_BAR_MAX                       (64)
@@ -91,7 +93,7 @@ extern "C" {
  * @alpha: overall opacity
  * @bar_hat_height: height of the peak-hold cap and of one block segment
  * @round_radius: corner radius of the bar tops
- * @peak_fall: px the peak cap drops per animation sweep, 0 = hold forever
+ * @peak_fall: px the bars and caps drop per animation sweep, 0 = freeze
  * @floor_height: height of the baseline band, 0 = disabled
  * @cut: per-row corner cut (px) of the rounded cap, cut[0] is the top row
  * @grad_step: Q16.16 per-row gradient factor step, avoids a per-row division
@@ -99,10 +101,16 @@ extern "C" {
  * @bar_gradient: 1 when the vertical gradient is active
  * @gap_auto: 1 when the gap is chosen automatically for the bar count
  * @align_center: 1 to centre the bar row inside the widget
- * @hat_anim: fixed looping animation that owns the peak-cap fall, so the cap
- *           keeps dropping even when no new bar value is pushed
+ * @bar_value: displayed bar heights, eased toward bar_target every frame
+ * @bar_target: bar heights pushed by the caller, the easing target
+ * @bar_peek: peak-hold heights (floating caps)
+ * @bar_frac: per-bar sub-pixel accumulator (Q8) of the easing motion
+ * @bar_x: cached left x of every bar
+ * @hat_anim: fixed loop anim owning the shared bar + cap fall, so both keep
+ *           dropping even when no new bar value is pushed
  * @hat_phase: last animation value, used to measure the elapsed time
- * @hat_fall_acc: fractional pixel accumulator for the fall speed
+ * @hat_fall_acc: fractional pixel accumulator of the bar / target fall
+ * @hat_cap_acc: separate accumulator that makes the peak cap fall slower
  */
 typedef struct sgl_spectrum {
     sgl_obj_t   obj;
@@ -128,11 +136,14 @@ typedef struct sgl_spectrum {
     uint8_t     align_center : 1;
     int16_t     layout_x;        /* coords.x1 snapshot at layout time */
     uint16_t    bar_value[SGL_SPECTRUM_BAR_MAX];
+    uint16_t    bar_target[SGL_SPECTRUM_BAR_MAX]; /* easing targets      */
     uint16_t    bar_peek[SGL_SPECTRUM_BAR_MAX];  /* peak-hold heights   */
+    int16_t     bar_frac[SGL_SPECTRUM_BAR_MAX];  /* Q8 easing remainder */
     int16_t     bar_x[SGL_SPECTRUM_BAR_MAX];     /* cached left x       */
     sgl_anim_t *hat_anim;        /* fixed loop anim owning the cap fall */
     int32_t     hat_phase;       /* previous anim value (0..RANGE)     */
-    uint32_t    hat_fall_acc;    /* sub-pixel fall accumulator          */
+    uint32_t    hat_fall_acc;    /* bar/target fall accumulator        */
+    uint32_t    hat_cap_acc;     /* peak-cap accumulator, slower drop  */
 } sgl_spectrum_t;
 
 /**
@@ -158,7 +169,12 @@ void sgl_spectrum_set_bar_number(sgl_obj_t *obj, uint16_t number);
  * @param index bar index
  * @param value bar value, 0..widget height in px (clamped)
  * @return none
- * @note only the changed rows are marked dirty.
+ * @note the pushed height becomes the easing target of the displayed bar.
+ *       The widget's own animation moves the bar toward it at a fixed pixel
+ *       speed, so the motion is smooth no matter how often this is called
+ *       (independent of the caller's update period). The peak cap rides up
+ *       attached to the bar and, once the bar drops away, holds and falls
+ *       slower than the bar, so its position is independent of the call rate.
  */
 void sgl_spectrum_set_bar_value(sgl_obj_t *obj, uint16_t index, uint16_t value);
 
@@ -226,13 +242,15 @@ void sgl_spectrum_set_radius(sgl_obj_t *obj, uint8_t radius);
 void sgl_spectrum_set_gradient(sgl_obj_t *obj, bool enable);
 
 /**
- * @brief set the peak-hold fall speed
+ * @brief set the fall speed of the bars
  * @param obj spectrum object
- * @param fall_px pixels the cap drops per SGL_SPECTRUM_HAT_ANIM_MS,
- *                0 holds the cap forever
+ * @param fall_px pixels the bar target drops per SGL_SPECTRUM_HAT_ANIM_MS,
+ *                0 freezes the bars and the caps
  * @return none
  * @note the fall is driven by the widget's built-in looping animation, so
- *       the cap keeps dropping even when no new bar value is set.
+ *       bars keep dropping even when no new bar value is set. The peak cap
+ *       drops at a fraction of this speed, so it floats above the bars and
+ *       stays visible longer.
  */
 void sgl_spectrum_set_peak_fall(sgl_obj_t *obj, uint8_t fall_px);
 
