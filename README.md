@@ -628,13 +628,3 @@ SGL 基于 [MIT License](LICENSE) 开源，可免费用于商业项目。
 </div>
 
 ---
-
-## 💖 赞助商
-
-<div align="center">
-
-<img src="imgs/img1.png" width="180" alt="慧勤智远"/>
-
-**慧勤智远**
-
-</div>
