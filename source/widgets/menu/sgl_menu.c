@@ -312,13 +312,13 @@ static void sgl_menu_draw_page(sgl_menu_t *menu, sgl_surf_t *surf,
          * match the item text height */
         if (item->type == SGL_MENU_TYPE_SUBMENU) {
             const int16_t font_h = (int16_t)sgl_font_get_height(menu->font);
-            const int16_t aw = (int16_t)((font_h - 1) / 2);     /* spans font_h px */
+            const int16_t aw = (int16_t)sgl_max(2, (font_h - 1) / 3); /* smaller than the text height */
             const int16_t ax = x2 - menu->card_hpad - SGL_MENU_ARROW_PAD - aw;
             const int16_t cy = item_y + SGL_MENU_ITEM_PAD + font_h / 2;
             const sgl_color_t color = selected ? menu->sel_text_color : menu->text_color;
 
             /* right arrow ">" */
-            sgl_draw_chevron_right(surf, &clip, ax, (int16_t)(cy - aw), aw, color, 2, menu->alpha);
+            sgl_draw_chevron_right(surf, &clip, ax, (int16_t)(cy - aw), aw, color, 3, menu->alpha);
         }
     }
 
