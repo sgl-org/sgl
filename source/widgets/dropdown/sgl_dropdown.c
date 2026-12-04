@@ -147,7 +147,7 @@ static void sgl_dropdown_construct_cb(sgl_surf_t *surf, sgl_obj_t *obj, sgl_even
 
         /* Draw the dropdown arrow icon: downward chevron sized to the header height */
         {
-            const int icon_h = dropdown->option_h / 3;
+            const int icon_h = dropdown->option_h / 5;
             const int icon_w = 2 * (icon_h - 1); /* half-width == height: 45-degree sides, 90-degree apex */
             const int icon_y_off = dropdown->is_open ? 2 : 0;
             const int16_t ix = obj->coords.x2 - icon_w - obj->radius - obj->border - 2;
