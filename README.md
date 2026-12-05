@@ -182,7 +182,7 @@ SGL 采用 **对象树 + 事件驱动 + 脏矩形** 的设计，写一个界面�
 static void btn_clicked_cb(sgl_event_t *e)
 {
     static uint32_t count = 0;
-    sgl_obj_t *label = (sgl_obj_t *)e->event_data;   /* 绑定时携带的私有数据 */
+    sgl_obj_t *label = (sgl_obj_t *)sgl_event_get_data(e);   /* 绑定时携带的私有数据 */
     sgl_label_set_text_fmt(label, "clicked %d times", ++count);
 }
 

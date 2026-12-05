@@ -151,7 +151,7 @@ void sgl_launcher_exit_msgbox_cb(sgl_event_t *evt)
  */
 static void launcher_start_event(sgl_event_t *evt)
 {
-    sgl_launcher_app_t *app = evt->event_data;
+    sgl_launcher_app_t *app = sgl_event_get_data(evt);
     void (*start)(void *private_data);
     void *private_data = NULL;
 

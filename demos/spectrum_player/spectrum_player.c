@@ -598,8 +598,7 @@ void sgl_demo_spectrum_player_create(sgl_obj_t *parent)
     sgl_spectrum_set_bar_number(g_spec, SPECTRUM_BARS);
     /* segmented LED blocks with a floating hat, same style as the third
      * implementation in examples/spectrum/spectrum.c */
-    sgl_spectrum_set_bar_mode(g_spec, SGL_SPECTRUM_MODE_GRADIENT |
-                              SGL_SPECTRUM_MODE_BAR_HAT);
+    sgl_spectrum_set_bar_mode(g_spec, SGL_SPECTRUM_MODE_GRADIENT | SGL_SPECTRUM_MODE_BLOCK_HAT);
     sgl_spectrum_set_bar_color(g_spec, sgl_rgb(150, 255, 80));
     sgl_spectrum_set_bar_color_low(g_spec, sgl_rgb(0, 90, 255));
     sgl_spectrum_set_bar_hat_height(g_spec, 2);

@@ -21,7 +21,6 @@
  * OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
  * SOFTWARE.
  */
-
 #ifndef __SGL_EVENT_H__
 #define __SGL_EVENT_H__
 
@@ -97,14 +96,12 @@ typedef struct sgl_event_pos {
  * @brief Event structure, Used to represent an event, such as click, long press, etc.
  *
  * @obj: The object that triggered the event
- * @event_data: The private data of the event
  * @pos: The position of the event
  * @type: The type of the event
  * @distance: The move distance of the event
  */
 typedef struct sgl_event {
     struct sgl_obj   *obj;
-    void             *event_data;
     sgl_event_pos_t  pos;
     uint16_t         type;
     int16_t          distance;
@@ -139,14 +136,13 @@ static inline struct sgl_obj* sgl_event_get_target(sgl_event_t *event)
 }
 
 /**
- * @brief Get the data of the event
+ * @brief Get the user data bound to the target object of the event
  * @param event The event to be handled
- * @return The data of the event
+ * @return The user data of the target object, NULL when there is no target
+ * @note implemented in sgl_event.c because it dereferences struct sgl_obj,
+ *       which is not yet defined when this header is included
  */
-static inline void* sgl_event_get_data(sgl_event_t *event)
-{
-    return event->event_data;
-}
+void* sgl_event_get_data(sgl_event_t *event);
 
 /**
  * @brief Get the position of the event

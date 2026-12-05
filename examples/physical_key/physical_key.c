@@ -107,12 +107,12 @@ static sgl_obj_t       *g_key_label = NULL;
 /**
  * @brief common event callback, reports the last key action on the
  *        status label passed through the event data
- * @param e event structure, e->event_data is the widget name string
+ * @param e event structure, sgl_event_get_data() returns the widget name string
  * @return none
  */
 static void sgl_physical_key_cb(sgl_event_t *e)
 {
-    const char *name = (const char *)e->event_data;
+    const char *name = (const char *)sgl_event_get_data(e);
 
     switch (e->type) {
     case SGL_EVENT_CLICKED:

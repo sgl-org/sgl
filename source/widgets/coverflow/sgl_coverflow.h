@@ -134,7 +134,7 @@ int16_t sgl_coverflow_get_index(sgl_obj_t *obj);
  * @param cb callback fired when the centered card is activated (tapped or
  *           ENTER); it also receives the press / release events of the
  *           touched card
- * @param data user data passed as evt->event_data
+ * @param data user data returned by sgl_event_get_data(evt) in the callback
  * @return none
  */
 void sgl_coverflow_set_card_event_cb(sgl_obj_t *obj, sgl_coverflow_card_event_cb_t cb, void *data);

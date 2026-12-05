@@ -21,7 +21,6 @@
  * OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
  * SOFTWARE.
  */
-
 #include <sgl_draw.h>
 #include <sgl_event.h>
 #include <sgl_math.h>
@@ -337,7 +336,6 @@ void sgl_event_ctx_cleanup(struct sgl_obj *obj)
 static inline void event_callback(sgl_obj_t *obj, sgl_event_t *evt)
 {
     SGL_ASSERT(obj->construct_fn);
-    evt->event_data = obj->event_data;
     evt->obj = obj;
     obj->construct_fn(NULL, obj, evt);
 }
@@ -446,6 +444,18 @@ void sgl_event_task(void)
 }
 
 /**
+ * @brief Get the user data bound to the target object of the event
+ * @param event event to be handled
+ * @return user data set by sgl_obj_set_event_cb, NULL when there is no target
+ * @note the event structure no longer carries a private data copy, the data
+ *       always comes from the target object itself
+ */
+void* sgl_event_get_data(sgl_event_t *event)
+{
+    return (event != NULL && event->obj != NULL) ? event->obj->event_data : NULL;
+}
+
+/**
  * @brief Update mouse cursor position
  * @param pos_x The x coordinate of the cursor
  * @param pos_y The y coordinate of the cursor
@@ -540,6 +550,7 @@ void sgl_event_pos_input(int16_t x, int16_t y, bool flag)
 {
     static uint32_t start_ms;
     static bool touch;
+    static sgl_event_pos_t motion_pos;
     const uint32_t tick = sgl_tick_get();
     int16_t dx, dy, pos_x = x, pos_y = y;
 
@@ -587,17 +598,18 @@ void sgl_event_pos_input(int16_t x, int16_t y, bool flag)
             touch = true;
             first_pos.x = pos_x; first_pos.y = pos_y;
             curr_pos = first_pos;
+            motion_pos = first_pos;
             start_ms = tick;
             sgl_event_send_pos(first_pos, SGL_EVENT_PRESSED);
             SGL_LOG_INFO("Touch PRESSED: pos: %d, %d", pos_x, pos_y);
         }
         else {
-            dx = pos_x - curr_pos.x;
-            dy = pos_y - curr_pos.y;
-            if (sgl_square_sum(dx, dy) > sgl_pow2(SGL_EVENT_MOVE_THRESHOLD)) {
-                curr_pos.x = pos_x;
-                curr_pos.y = pos_y;
-                sgl_event_send_pos(curr_pos, SGL_EVENT_MOTION);
+            dx = pos_x - motion_pos.x;
+            dy = pos_y - motion_pos.y;
+            if (sgl_square_sum(dx, dy) >= sgl_pow2(SGL_EVENT_MOVE_THRESHOLD)) {
+                motion_pos.x = pos_x;
+                motion_pos.y = pos_y;
+                sgl_event_send_pos(motion_pos, SGL_EVENT_MOTION);
                 SGL_LOG_INFO("Touch MOTION: pos: %d, %d", pos_x, pos_y);
             }
         }
@@ -646,7 +658,6 @@ static void event_set_focus(struct sgl_obj *obj, bool flag)
  */
 static void event_type_callback(struct sgl_obj *obj, sgl_event_t *evt, sgl_event_type_t type)
 {
-    evt->event_data = obj->event_data;
     evt->type = type;
     evt->obj = obj;
     evt->pos.x = SGL_POS_MIN;

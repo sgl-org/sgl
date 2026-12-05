@@ -184,7 +184,7 @@ Building a UI takes just three steps: **create widgets → set properties → at
 static void btn_clicked_cb(sgl_event_t *e)
 {
     static uint32_t count = 0;
-    sgl_obj_t *label = (sgl_obj_t *)e->event_data;   /* private data passed at bind time */
+    sgl_obj_t *label = (sgl_obj_t *)sgl_event_get_data(e);   /* private data passed at bind time */
     sgl_label_set_text_fmt(label, "clicked %d times", ++count);
 }
 

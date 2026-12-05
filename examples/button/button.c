@@ -43,7 +43,7 @@ static uint32_t   g_btn_click_count   = 0;
 /**
  * @brief click callback of example 4, shows the click count on the
  *        label passed through the event data
- * @param e event structure, e->event_data points to the label object
+ * @param e event structure, sgl_event_get_data() returns the label object
  * @return none
  */
 static void sgl_button_count_cb(sgl_event_t *e)
@@ -54,7 +54,7 @@ static void sgl_button_count_cb(sgl_event_t *e)
         return;
 
     g_btn_click_count++;
-    label = (sgl_obj_t *)e->event_data;
+    label = (sgl_obj_t *)sgl_event_get_data(e);
     sgl_label_set_text_fmt(label, "clicked %d times", (int)g_btn_click_count);
 }
 

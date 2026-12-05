@@ -198,7 +198,7 @@ static void sgl_avi_progress_timer_cb(const sgl_timer_t *timer, void *user_data)
 
 static void sgl_avi_progress_event_cb(sgl_event_t *event)
 {
-    sgl_avi_progress_t *progress = (sgl_avi_progress_t *)event->event_data;
+    sgl_avi_progress_t *progress = (sgl_avi_progress_t *)sgl_event_get_data(event);
 
     if (progress == NULL) {
         return;
