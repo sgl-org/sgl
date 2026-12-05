@@ -37,7 +37,6 @@
 #include "widgets/circle/sgl_circle.h"
 #include "widgets/ring/sgl_ring.h"
 #include "widgets/arc/sgl_arc.h"
-#include "widgets/scale/sgl_scale.h"
 #include "widgets/spinner/sgl_spinner.h"
 #include "widgets/button/sgl_button.h"
 #include "widgets/slider/sgl_slider.h"
