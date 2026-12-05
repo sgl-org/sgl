@@ -93,9 +93,13 @@ static void sgl_spectrum_layout(sgl_spectrum_t *spectrum)
     spectrum->bar_width  = (uint8_t)widths[0];
     spectrum->layout_x   = obj->coords.x1;
 
-    /* cache the left x of every bar */
+    /* cache the left x and width of every bar */
     x = obj->coords.x1;
     for (i = 0; i < n; i++) {
+        spectrum->bar_w[i] = (uint8_t)widths[i];
+        if (widths[i] > spectrum->bar_width) {
+            spectrum->bar_width = (uint8_t)widths[i];
+        }
         spectrum->bar_x[i] = x;
         x += widths[i] + gap;
     }
@@ -145,15 +149,6 @@ static inline uint8_t sgl_spectrum_effective_radius(const sgl_spectrum_t *spectr
     return (r > half) ? half : r;
 }
 
-static void sgl_spectrum_update_grad(sgl_spectrum_t *spectrum)
-{
-    if (!spectrum->bar_gradient || spectrum->bar_height <= 1) {
-        spectrum->grad_step = 0;
-        return;
-    }
-    spectrum->grad_step = (255u << 16) / (spectrum->bar_height - 1u);
-}
-
 static void sgl_spectrum_update_bar_colors(sgl_spectrum_t *spectrum)
 {
     int n = spectrum->bar_num;
@@ -175,11 +170,12 @@ static inline sgl_color_t sgl_spectrum_row_color(const sgl_spectrum_t *spectrum,
 {
     uint32_t f;
 
-    if (h <= 1 || spectrum->grad_step == 0) {
+    if (h <= 1) {
         return spectrum->bar_color;
     }
-    /* f is 0 at the bar top (bar_color) and 255 at the bottom (low) */
-    f = ((uint32_t)from_top * spectrum->grad_step) >> 16;
+    /* map each bar's own height to the full color range so short bars show
+     * the same top-to-bottom gradient as tall ones, not just a slice of it */
+    f = ((uint32_t)from_top * 255u) / (uint32_t)(h - 1);
     if (f > 255u) {
         f = 255u;
     }
@@ -214,7 +210,7 @@ static inline void sgl_spectrum_draw_row(sgl_surf_t *surf, const sgl_spectrum_t 
 static void sgl_spectrum_draw_bar(sgl_surf_t *surf, const sgl_spectrum_t *spectrum, int i, const sgl_area_t *clip)
 {
     int16_t x  = spectrum->bar_x[i];
-    int16_t w  = spectrum->bar_width;
+    int16_t w  = spectrum->bar_w[i];
     int16_t y2 = spectrum->obj.coords.y2;
     int16_t h  = (int16_t)spectrum->bar_value[i];
     int16_t y1, y1c, y2c;
@@ -226,6 +222,9 @@ static void sgl_spectrum_draw_bar(sgl_surf_t *surf, const sgl_spectrum_t *spectr
     }
 
     r = sgl_spectrum_effective_radius(spectrum);
+    if (r > w / 2) {
+        r = (uint8_t)(w / 2);
+    }
 
     y1  = y2 - h + 1;
     y1c = sgl_max(y1, clip->y1);
@@ -283,18 +282,21 @@ static void sgl_spectrum_draw_peak(sgl_surf_t *surf, const sgl_spectrum_t *spect
     }
 
     int16_t x     = spectrum->bar_x[i];
-    int16_t w     = spectrum->bar_width;
+    int16_t w     = spectrum->bar_w[i];
     int16_t y2    = spectrum->obj.coords.y2;
     uint8_t cap_h = spectrum->bar_hat_height ? spectrum->bar_hat_height : 3;
     /* with data the cap floats 1 px above the bar top; at zero it rests on
      * the baseline instead of disappearing, so the hold line stays visible */
     int16_t yb    = (h > 0) ? (int16_t)(y2 - h - 1) : y2;
-    int16_t y1;
+    int16_t y1    = (int16_t)(yb - cap_h + 1);
+    int16_t ys, ye;
 
-    yb = sgl_min(yb, clip->y2);
-    y1 = sgl_max((int16_t)(yb - cap_h + 1), clip->y1);
+    /* clip the cap rows, do NOT move the cap to the clip edge: moving yb
+     * would paint a phantom cap on every bar at the bottom of a dirty slice */
+    ys = sgl_max(y1, clip->y1);
+    ye = sgl_min(yb, clip->y2);
 
-    for (int16_t y = y1; y <= yb; y++) {
+    for (int16_t y = ys; y <= ye; y++) {
         sgl_spectrum_draw_row(surf, spectrum, x, y, w, 0, spectrum->bar_hat_color);
     }
 }
@@ -403,8 +405,6 @@ static void sgl_spectrum_hat_anim_cb(sgl_anim_t *anim, int32_t value)
     int32_t step_q8;
     int16_t top, i, bar_old, peek_old, highest;
     uint8_t cap_h;
-    sgl_area_t area;
-    bool changed;
 
     spectrum->hat_phase = value;
     if (delta < 0) {
@@ -440,22 +440,26 @@ static void sgl_spectrum_hat_anim_cb(sgl_anim_t *anim, int32_t value)
     cap_h = spectrum->bar_hat_height ? spectrum->bar_hat_height : 3;
     top   = obj->coords.y2 - spectrum->bar_height;
 
-    /* with many bars a widget-wide dirty area is cheaper than dozens of
-     * per-bar rects */
-    if (spectrum->bar_num > SGL_SPECTRUM_DIRTY_BAR_MAX) {
-        changed = false;
-        for (i = 0; i < spectrum->bar_num; i++) {
-            if (sgl_spectrum_track_one(spectrum, i, fall, cap_fall, step_q8, &bar_old, &peek_old)) {
-                changed = true;
-            }
-        }
-        if (changed) {
-            sgl_obj_set_dirty(obj);
-        }
-        return;
+    /* aggregate all bar changes into at most SGL_SPECTRUM_DIRTY_BAR_MAX
+     * horizontal bands. Each band becomes one dirty rect whose height is
+     * driven by the tallest bar changing inside it, so a large bar count
+     * never floods the global dirty list with per-bar rects */
+    int16_t bands = (spectrum->bar_num < SGL_SPECTRUM_DIRTY_BAR_MAX)
+                  ? (int16_t)spectrum->bar_num : (int16_t)SGL_SPECTRUM_DIRTY_BAR_MAX;
+    sgl_area_t band[SGL_SPECTRUM_DIRTY_BAR_MAX];
+    bool band_dirty[SGL_SPECTRUM_DIRTY_BAR_MAX];
+
+    for (i = 0; i < bands; i++) {
+        band_dirty[i] = false;
+        band[i].x1 = obj->coords.x1;
+        band[i].x2 = obj->coords.x1;
+        band[i].y1 = obj->coords.y2;
+        band[i].y2 = obj->coords.y2;
     }
 
-    for (i = 0; i < spectrum->bar_num; i++) {
+    for (i = 0; i < (int16_t)spectrum->bar_num; i++) {
+        int16_t b, first, last, x2, y1;
+
         if (!sgl_spectrum_track_one(spectrum, i, fall, cap_fall, step_q8, &bar_old, &peek_old)) {
             continue;
         }
@@ -467,11 +471,31 @@ static void sgl_spectrum_hat_anim_cb(sgl_anim_t *anim, int32_t value)
         highest = sgl_max(bar_old, (int16_t)spectrum->bar_value[i]);
         highest = sgl_max(highest, peek_old);
         highest = sgl_max(highest, (int16_t)spectrum->bar_peek[i]);
-        area.x1 = spectrum->bar_x[i];
-        area.x2 = area.x1 + spectrum->bar_width - 1;
-        area.y1 = sgl_max(top, (int16_t)(obj->coords.y2 - highest - (int16_t)cap_h));
-        area.y2 = obj->coords.y2;
-        sgl_update_area(&area);
+        y1 = sgl_max(top, (int16_t)(obj->coords.y2 - highest - (int16_t)cap_h));
+
+        b     = (int16_t)((int32_t)i * bands / spectrum->bar_num);
+        first = (int16_t)((int32_t)b * spectrum->bar_num / bands);
+        last  = (int16_t)((int32_t)(b + 1) * spectrum->bar_num / bands) - 1;
+        if (last >= (int16_t)spectrum->bar_num) {
+            last = (int16_t)spectrum->bar_num - 1;
+        }
+        x2 = (int16_t)(spectrum->bar_x[last] + spectrum->bar_w[last] - 1);
+
+        if (!band_dirty[b]) {
+            band_dirty[b] = true;
+            band[b].x1 = spectrum->bar_x[first];
+            band[b].x2 = x2;
+            band[b].y1 = y1;
+        }
+        else if (y1 < band[b].y1) {
+            band[b].y1 = y1;
+        }
+    }
+
+    for (i = 0; i < bands; i++) {
+        if (band_dirty[i]) {
+            sgl_update_area(&band[i]);
+        }
     }
 }
 
@@ -541,7 +565,7 @@ static void sgl_spectrum_construct_cb(sgl_surf_t *surf, sgl_obj_t *obj, sgl_even
 
     for (int i = 0; i < spectrum->bar_num; i++) {
         int16_t x = spectrum->bar_x[i];
-        int16_t w = spectrum->bar_width;
+        int16_t w = spectrum->bar_w[i];
 
         /* skip columns outside the dirty area */
         if (w <= 0 || x + w - 1 < clip.x1 || x > clip.x2) {
@@ -614,7 +638,6 @@ void sgl_spectrum_set_bar_number(sgl_obj_t *obj, uint16_t number)
     memset(spectrum->bar_frac, 0, sizeof(spectrum->bar_frac));
 
     sgl_spectrum_layout(spectrum);
-    sgl_spectrum_update_grad(spectrum);
     sgl_spectrum_update_bar_colors(spectrum);
     sgl_obj_set_dirty(obj);
 }
@@ -628,9 +651,10 @@ void sgl_spectrum_set_bar_number(sgl_obj_t *obj, uint16_t number)
  * @note the value becomes the easing target of the displayed bar. The
  *       widget's own looping animation moves the bar toward it at a fixed
  *       speed, so the motion is smooth no matter how often (or rarely) this
- *       is called, i.e. independent of the caller's update period. Only the
- *       rows that are actually affected are marked dirty; with more than
- *       SGL_SPECTRUM_DIRTY_BAR_MAX bars the whole widget is marked dirty.
+ *       is called, i.e. independent of the caller's update period. With the
+ *       animation running it also owns the repaint (at most
+ *       SGL_SPECTRUM_DIRTY_BAR_MAX horizontal bands); without it the band
+ *       containing the bar is marked dirty.
  *       The peak cap is not touched here: it rides up attached to the bar
  *       inside the animation and only holds / falls slowly once the bar
  *       drops away from it. Treat a call as "raise toward value", not as
@@ -657,6 +681,8 @@ void sgl_spectrum_set_bar_value(sgl_obj_t *obj, uint16_t index, uint16_t value)
     peek_old    = (int16_t)spectrum->bar_peek[index];
 
     if (spectrum->peak_fall == 0 || spectrum->hat_anim == NULL) {
+        int16_t bands, b, first, last;
+
         /* no animation runs: apply the value immediately, as before */
         if (target_new == display_old && target_new <= peek_old) {
             return;
@@ -667,36 +693,37 @@ void sgl_spectrum_set_bar_value(sgl_obj_t *obj, uint16_t index, uint16_t value)
         if (target_new > peek_old) {
             spectrum->bar_peek[index] = value;
         }
-    }
-    else {
-        /* the animation eases the displayed bar toward this target. The cap
-         * is NOT raised here: it rides up attached to the bar inside the
-         * animation and only holds / falls slowly once the bar drops away */
-        if (spectrum->bar_target[index] == value) {
-            return;
-        }
-        spectrum->bar_target[index] = value;
-    }
 
-    /* too many bars: the per-bar dirty rects would fragment into dozens of
-     * tiny areas, so just refresh the whole widget */
-    if (spectrum->bar_num > SGL_SPECTRUM_DIRTY_BAR_MAX) {
-        sgl_obj_set_dirty(obj);
+        /* mark the horizontal band that contains this bar. The cap rides
+         * `cap_h` px above its line, so the top margin must cover the highest
+         * of the old bar, the new value and the old cap */
+        cap_h   = spectrum->bar_hat_height ? spectrum->bar_hat_height : 3;
+        top     = obj->coords.y2 - spectrum->bar_height;
+        bands   = (spectrum->bar_num < SGL_SPECTRUM_DIRTY_BAR_MAX)
+                ? (int16_t)spectrum->bar_num : (int16_t)SGL_SPECTRUM_DIRTY_BAR_MAX;
+        b       = (int16_t)((int32_t)index * bands / spectrum->bar_num);
+        first   = (int16_t)((int32_t)b * spectrum->bar_num / bands);
+        last    = (int16_t)((int32_t)(b + 1) * spectrum->bar_num / bands) - 1;
+        if (last >= (int16_t)spectrum->bar_num) {
+            last = (int16_t)spectrum->bar_num - 1;
+        }
+
+        area.x1 = spectrum->bar_x[first];
+        area.x2 = (int16_t)(spectrum->bar_x[last] + spectrum->bar_w[last] - 1);
+        area.y1 = sgl_max(top, obj->coords.y2 - (sgl_max(sgl_max(display_old, target_new),
+                                                         peek_old) + (int16_t)cap_h));
+        area.y2 = obj->coords.y2;
+
+        sgl_update_area(&area);
         return;
     }
 
-    /* dirty region = union of the old displayed bar, the new target and the
-     * current cap. The cap rides `cap_h` px ABOVE its line, so the top
-     * margin must cover the highest of them or stale cap pixels linger. */
-    cap_h   = spectrum->bar_hat_height ? spectrum->bar_hat_height : 3;
-    top     = obj->coords.y2 - spectrum->bar_height;
-    area.x1 = spectrum->bar_x[index];
-    area.x2 = area.x1 + spectrum->bar_width - 1;
-    area.y1 = sgl_max(top, obj->coords.y2 - (sgl_max(sgl_max(display_old, target_new),
-                                                     peek_old) + (int16_t)cap_h));
-    area.y2 = obj->coords.y2;
-
-    sgl_update_area(&area);
+    /* the animation owns the motion and marks the dirty bands itself, so only
+     * the easing target has to be stored here */
+    if (spectrum->bar_target[index] == value) {
+        return;
+    }
+    spectrum->bar_target[index] = value;
 }
 
 /**
@@ -716,7 +743,6 @@ void sgl_spectrum_set_bar_mode(sgl_obj_t *obj, uint8_t mode)
 
     spectrum->bar_mode = mode;
     spectrum->bar_gradient = !!(mode & SGL_SPECTRUM_MODE_GRADIENT);
-    sgl_spectrum_update_grad(spectrum);
     sgl_spectrum_update_bar_colors(spectrum);
     sgl_obj_set_dirty(obj);
 }
@@ -805,7 +831,6 @@ void sgl_spectrum_set_gradient(sgl_obj_t *obj, bool enable)
 {
     sgl_spectrum_t *spectrum = sgl_container_of(obj, sgl_spectrum_t, obj);
     spectrum->bar_gradient = enable ? 1 : 0;
-    sgl_spectrum_update_grad(spectrum);
     sgl_obj_set_dirty(obj);
 }
 

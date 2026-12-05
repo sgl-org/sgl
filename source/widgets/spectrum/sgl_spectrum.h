@@ -66,9 +66,10 @@
 /* maximum radius used for the rounded bar caps */
 #define SGL_SPECTRUM_ROUND_MAX                     (12)
 
-/* above this bar count a value update refreshes the whole widget instead of
- * marking a small per-bar dirty area (too many tiny areas cost more) */
-#define SGL_SPECTRUM_DIRTY_BAR_MAX                 (32)
+/* the widget area is split into at most this many horizontal dirty bands;
+ * one rect per band keeps the global dirty list small when there are many
+ * bars, and the band height is driven by the tallest bar inside it */
+#define SGL_SPECTRUM_DIRTY_BAR_MAX                 (8)
 
 #ifdef __cplusplus
 extern "C" {
@@ -96,7 +97,6 @@ extern "C" {
  * @peak_fall: px the bars and caps drop per animation sweep, 0 = freeze
  * @floor_height: height of the baseline band, 0 = disabled
  * @cut: per-row corner cut (px) of the rounded cap, cut[0] is the top row
- * @grad_step: Q16.16 per-row gradient factor step, avoids a per-row division
  * @bar_colors: per-bar colour cache, one entry per bar (HGRADIENT mode)
  * @bar_gradient: 1 when the vertical gradient is active
  * @gap_auto: 1 when the gap is chosen automatically for the bar count
@@ -129,7 +129,6 @@ typedef struct sgl_spectrum {
     uint8_t     peak_fall;       /* peak cap fall speed, px per sweep  */
     uint8_t     floor_height;    /* baseline band height, 0 = off      */
     uint8_t     cut[SGL_SPECTRUM_ROUND_MAX]; /* cap corner cut per row */
-    uint32_t    grad_step;       /* Q16.16 gradient factor per row     */
     sgl_color_t bar_colors[SGL_SPECTRUM_BAR_MAX]; /* HGRADIENT cache    */
     uint8_t     bar_gradient : 1;
     uint8_t     gap_auto : 1;
@@ -140,6 +139,7 @@ typedef struct sgl_spectrum {
     uint16_t    bar_peek[SGL_SPECTRUM_BAR_MAX];  /* peak-hold heights   */
     int16_t     bar_frac[SGL_SPECTRUM_BAR_MAX];  /* Q8 easing remainder */
     int16_t     bar_x[SGL_SPECTRUM_BAR_MAX];     /* cached left x       */
+    uint8_t     bar_w[SGL_SPECTRUM_BAR_MAX];     /* width of each bar   */
     sgl_anim_t *hat_anim;        /* fixed loop anim owning the cap fall */
     int32_t     hat_phase;       /* previous anim value (0..RANGE)     */
     uint32_t    hat_fall_acc;    /* bar/target fall accumulator        */
