@@ -172,7 +172,13 @@ static void sgl_roller_construct_cb(sgl_surf_t *surf, sgl_obj_t *obj, sgl_event_
         /* Items start so that item 0 aligns with band when offset == 0 */
         if (roller->infinite) {
             int idx_base = 0;
-            int16_t item_draw_y = (int16_t)(band_y1 - roller->sc.offset);
+            int32_t period = (int32_t)roller->item_num * item_h;
+            int32_t view_offset = roller->sc.offset % period;
+            int16_t item_draw_y;
+
+            if (view_offset < 0)
+                view_offset += period;
+            item_draw_y = (int16_t)(band_y1 - view_offset);
 
             if (item_draw_y > draw_y1) {
                 int delta = (item_draw_y - draw_y1 + item_h - 1) / item_h;
@@ -236,6 +242,15 @@ static void sgl_roller_construct_cb(sgl_surf_t *surf, sgl_obj_t *obj, sgl_event_
 
     case SGL_EVENT_MOVE_UP:
     case SGL_EVENT_MOVE_DOWN:
+    case SGL_EVENT_MOVE_LEFT:
+    case SGL_EVENT_MOVE_RIGHT: {
+        int32_t old_offset = roller->sc.offset;
+
+        /* frame events are classified by the dominant axis; a slightly
+         * diagonal drag therefore produces LEFT/RIGHT frames whose vertical
+         * delta would otherwise be delayed until the next UP/DOWN frame and
+         * show up as a freeze-then-jump. Run the scroll physics on every
+         * motion frame and only use the Y coordinate. */
         if (sgl_scroll_stay(&roller->sc, evt->pos.y, roller_range(roller, item_h))) {
             if (roller->infinite && roller->item_num > 0) {
                 /* keep the offset inside one period so endless rotation never runs into the soft limits */
@@ -244,9 +259,11 @@ static void sgl_roller_construct_cb(sgl_surf_t *surf, sgl_obj_t *obj, sgl_event_
                 if (roller->sc.offset < 0)
                     roller->sc.offset += period;
             }
-            sgl_obj_set_dirty(obj);
+            if (roller->sc.offset != old_offset) {
+                sgl_obj_set_dirty(obj);
+            }
         }
-        break;
+    } break;
 
     case SGL_EVENT_RELEASED: {
         if (roller->item_num == 0)
