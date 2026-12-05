@@ -71,17 +71,12 @@ static void sgl_switch_construct_cb(sgl_surf_t *surf, sgl_obj_t *obj, sgl_event_
         bg_rect.y2 -= bg_inset;
     }
 
-    int16_t bg_draw_h = bg_rect.y2 - bg_rect.y1;
-    int16_t bg_r = sgl_min(obj->radius, bg_draw_h / 2 - 1);
-    int16_t knob_r;
-
-    if (margin >= 0) {
-        knob_r = bg_r - knob_offset / 2 - 2 * border + 1;
-    } else {
-        knob_r = sgl_min(obj->radius - border + 1, knob_size / 2);
-    }
-
-    if (knob_r < 0) knob_r = 2;
+    int16_t bg_draw_h = bg_rect.y2 - bg_rect.y1 + 1;
+    int16_t bg_r = sgl_min(obj->radius, bg_draw_h / 2);
+    /* keep the knob shape consistent with the track: a rectangular track
+     * (radius 0) gets a rectangular knob, a pill track (radius >= half the
+     * knob side) gets a full circle, values in between get a rounded knob */
+    int16_t knob_r = sgl_min(obj->radius, (knob_size + 1) / 2);
 
     sgl_area_t knob_rect = {0};
     knob_rect.y1 = obj->coords.y1 + knob_offset;
