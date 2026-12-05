@@ -49,7 +49,6 @@ static uint32_t   g_btn_click_count   = 0;
 static void sgl_button_count_cb(sgl_event_t *e)
 {
     sgl_obj_t *label;
-
     if (e->type != SGL_EVENT_CLICKED)
         return;
 
@@ -129,11 +128,11 @@ void sgl_button_examples(sgl_obj_t *parent)
     static char btn_text_buf[20] = {0};
     sgl_obj_set_pos(label, 150, 190);
     sgl_obj_set_size(label, 160, 34);
-    sgl_label_set_text_buffer(label, btn_text_buf, sizeof(btn_text_buf));
     sgl_label_set_font(label, &consolas24);
     sgl_label_set_text(label, "clicked 0 times");
     sgl_label_set_text_color(label, SGL_COLOR_CYAN);
     sgl_label_set_text_align(label, SGL_ALIGN_LEFT_MID);
+    sgl_label_set_text_buffer(label, btn_text_buf, sizeof(btn_text_buf));
     /* the label is handed to the callback through the event data */
     sgl_obj_set_event_cb(btn, sgl_button_count_cb, label);
 
