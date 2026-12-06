@@ -458,37 +458,37 @@ static void sgl_spectrum_hat_anim_cb(sgl_anim_t *anim, int32_t value)
     }
 
     for (i = 0; i < (int16_t)spectrum->bar_num; i++) {
-        int16_t b, first, last, x2, y1;
+        int16_t b, x1, x2, y1;
 
         if (!sgl_spectrum_track_one(spectrum, i, fall, cap_fall, step_q8, &bar_old, &peek_old)) {
             continue;
         }
 
-        /* union of the old and new bar/cap tops, stretched down to the bar
-         * bottom: the bar moves in both directions and a vertical gradient
-         * shifts with its height, so the whole column has to be repainted
-         * to clear stale pixels */
         highest = sgl_max(bar_old, (int16_t)spectrum->bar_value[i]);
         highest = sgl_max(highest, peek_old);
         highest = sgl_max(highest, (int16_t)spectrum->bar_peek[i]);
         y1 = sgl_max(top, (int16_t)(obj->coords.y2 - highest - (int16_t)cap_h));
 
-        b     = (int16_t)((int32_t)i * bands / spectrum->bar_num);
-        first = (int16_t)((int32_t)b * spectrum->bar_num / bands);
-        last  = (int16_t)((int32_t)(b + 1) * spectrum->bar_num / bands) - 1;
-        if (last >= (int16_t)spectrum->bar_num) {
-            last = (int16_t)spectrum->bar_num - 1;
-        }
-        x2 = (int16_t)(spectrum->bar_x[last] + spectrum->bar_w[last] - 1);
+        b  = (int16_t)((int32_t)i * bands / spectrum->bar_num);
+        x1 = spectrum->bar_x[i];
+        x2 = (int16_t)(x1 + spectrum->bar_w[i] - 1);
 
         if (!band_dirty[b]) {
             band_dirty[b] = true;
-            band[b].x1 = spectrum->bar_x[first];
+            band[b].x1 = x1;
             band[b].x2 = x2;
             band[b].y1 = y1;
         }
-        else if (y1 < band[b].y1) {
-            band[b].y1 = y1;
+        else {
+            if (x1 < band[b].x1) {
+                band[b].x1 = x1;
+            }
+            if (x2 > band[b].x2) {
+                band[b].x2 = x2;
+            }
+            if (y1 < band[b].y1) {
+                band[b].y1 = y1;
+            }
         }
     }
 
@@ -681,8 +681,6 @@ void sgl_spectrum_set_bar_value(sgl_obj_t *obj, uint16_t index, uint16_t value)
     peek_old    = (int16_t)spectrum->bar_peek[index];
 
     if (spectrum->peak_fall == 0 || spectrum->hat_anim == NULL) {
-        int16_t bands, b, first, last;
-
         /* no animation runs: apply the value immediately, as before */
         if (target_new == display_old && target_new <= peek_old) {
             return;
@@ -694,26 +692,14 @@ void sgl_spectrum_set_bar_value(sgl_obj_t *obj, uint16_t index, uint16_t value)
             spectrum->bar_peek[index] = value;
         }
 
-        /* mark the horizontal band that contains this bar. The cap rides
-         * `cap_h` px above its line, so the top margin must cover the highest
-         * of the old bar, the new value and the old cap */
         cap_h   = spectrum->bar_hat_height ? spectrum->bar_hat_height : 3;
         top     = obj->coords.y2 - spectrum->bar_height;
-        bands   = (spectrum->bar_num < SGL_SPECTRUM_DIRTY_BAR_MAX)
-                ? (int16_t)spectrum->bar_num : (int16_t)SGL_SPECTRUM_DIRTY_BAR_MAX;
-        b       = (int16_t)((int32_t)index * bands / spectrum->bar_num);
-        first   = (int16_t)((int32_t)b * spectrum->bar_num / bands);
-        last    = (int16_t)((int32_t)(b + 1) * spectrum->bar_num / bands) - 1;
-        if (last >= (int16_t)spectrum->bar_num) {
-            last = (int16_t)spectrum->bar_num - 1;
-        }
 
-        area.x1 = spectrum->bar_x[first];
-        area.x2 = (int16_t)(spectrum->bar_x[last] + spectrum->bar_w[last] - 1);
+        area.x1 = spectrum->bar_x[index];
+        area.x2 = (int16_t)(spectrum->bar_x[index] + spectrum->bar_w[index] - 1);
         area.y1 = sgl_max(top, obj->coords.y2 - (sgl_max(sgl_max(display_old, target_new),
                                                          peek_old) + (int16_t)cap_h));
         area.y2 = obj->coords.y2;
-
         sgl_update_area(&area);
         return;
     }
