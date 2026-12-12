@@ -38,11 +38,6 @@
  * matter how often (or rarely) the caller pushes new values. */
 #define SGL_SPECTRUM_TRACK_SPEED_Q8     (64)
 
-/* the floating peak cap drops this many times slower than the bars, so the
- * hold line stays visible after the bar underneath has already fallen (2 =
- * half the bar speed) */
-#define SGL_SPECTRUM_HAT_FALL_DIV       (2)
-
 static inline void sgl_spectrum_span_set(sgl_color_t *d, int n, sgl_color_t c)
 {
     for (; n > 0; n--, d++) {
@@ -423,7 +418,7 @@ static void sgl_spectrum_hat_anim_cb(sgl_anim_t *anim, int32_t value)
     }
 
     /* the peak cap uses a second accumulator with a larger threshold, which
-     * makes it drop SGL_SPECTRUM_HAT_FALL_DIV times slower than the bars */
+     * makes it drop SGL_SPECTRUM_HAT_FALL_DIV times slower than bars */
     spectrum->hat_cap_acc += (uint32_t)delta * spectrum->peak_fall;
     while (spectrum->hat_cap_acc >= SGL_SPECTRUM_HAT_FALL_DIV * SGL_SPECTRUM_HAT_ANIM_RANGE) {
         spectrum->hat_cap_acc -= SGL_SPECTRUM_HAT_FALL_DIV * SGL_SPECTRUM_HAT_ANIM_RANGE;

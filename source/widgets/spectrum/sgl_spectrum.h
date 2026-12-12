@@ -40,12 +40,6 @@
 #define SGL_SPECTRUM_MODE_BAR_HAT                  (SGL_SPECTRUM_MODE_HAT_FLAG | SGL_SPECTRUM_MODE_BAR)
 #define SGL_SPECTRUM_MODE_BLOCK_HAT                (SGL_SPECTRUM_MODE_HAT_FLAG | SGL_SPECTRUM_MODE_BLOCK)
 #define SGL_SPECTRUM_MODE_GRADIENT                 (1 << 3)
-
-/**
- * @brief horizontal gradient: bar colour sweeps bar_color (leftmost bar) to
- *        bar_color_low (rightmost bar). One colour per BAR, so it costs the
- *        same as flat mode - no per-pixel work. Combine with BAR or BLOCK.
- */
 #define SGL_SPECTRUM_MODE_HGRADIENT                (1 << 4)
 
 /* ONE fixed looping animation owned by the widget drives the whole decay:
@@ -57,11 +51,14 @@
 #define SGL_SPECTRUM_HAT_ANIM_MS                   (500)
 #define SGL_SPECTRUM_HAT_ANIM_RANGE                (360)
 
-/* default fall speed for bars and caps, px per sweep (0 = freeze both) */
-#define SGL_SPECTRUM_HAT_FALL_DEFAULT              (64)
+#define SGL_SPECTRUM_HAT_FALL_DEFAULT              (32)  /* Bar fall in pixels per animation sweep */
+#define SGL_SPECTRUM_HAT_FALL_DIV                  (2)   /* Larger values make peak caps fall slower */
+#if SGL_SPECTRUM_HAT_FALL_DIV < 1
+#error "SGL_SPECTRUM_HAT_FALL_DIV must be greater than zero"
+#endif
 
 /* maximum number of bars; all buffers are static so no dynamic memory */
-#define SGL_SPECTRUM_BAR_MAX                       (64)
+#define SGL_SPECTRUM_BAR_MAX                       (128)
 
 /* maximum radius used for the rounded bar caps */
 #define SGL_SPECTRUM_ROUND_MAX                     (12)
@@ -94,7 +91,8 @@ extern "C" {
  * @alpha: overall opacity
  * @bar_hat_height: height of the peak-hold cap and of one block segment
  * @round_radius: corner radius of the bar tops
- * @peak_fall: px the bars and caps drop per animation sweep, 0 = freeze
+ * @peak_fall: px the bars drop per animation sweep, 0 = freeze
+ *             peak caps drop at peak_fall / SGL_SPECTRUM_HAT_FALL_DIV
  * @floor_height: height of the baseline band, 0 = disabled
  * @cut: per-row corner cut (px) of the rounded cap, cut[0] is the top row
  * @bar_colors: per-bar colour cache, one entry per bar (HGRADIENT mode)
