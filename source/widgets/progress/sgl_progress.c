@@ -254,7 +254,24 @@ void sgl_progress_set_fill_width(sgl_obj_t *obj, uint8_t width)
 void sgl_progress_set_value(sgl_obj_t *obj, uint8_t value)
 {
     sgl_progress_t *progress = sgl_container_of(obj, sgl_progress_t, obj);
-    progress->value = sgl_min(value, 100);
+    value = sgl_min(value, 100);
+    if (progress->value == value && obj->construct_fn == sgl_progress_construct_cb) return;
+
+    /* With square corners and no border the fill ends one pixel before the scaled position. */
+    if (obj->construct_fn == sgl_progress_construct_cb &&
+        obj->parent && obj->parent == sgl_screen_act() && !obj->dirty && !obj->hide &&
+        !obj->destroyed && !obj->child && !obj->radius && !obj->border) {
+        int span = obj->coords.x2 - obj->coords.x1;
+        int old_end = obj->coords.x1 + span * progress->value / 100;
+        int new_end = obj->coords.x1 + span * value / 100;
+        progress->value = value;
+        sgl_area_t strip = obj->area;
+        strip.x1 = sgl_max(strip.x1, sgl_min(old_end, new_end));
+        strip.x2 = sgl_min(strip.x2, sgl_max(old_end, new_end) - 1);
+        if (strip.x1 <= strip.x2 && strip.y1 <= strip.y2) sgl_update_area(&strip);
+        return;
+    }
+    progress->value = value;
     sgl_obj_set_dirty(obj);
 }
 
