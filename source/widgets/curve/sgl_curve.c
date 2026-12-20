@@ -74,6 +74,12 @@ static void sgl_curve_construct_cb(sgl_surf_t *surf, sgl_obj_t* obj, sgl_event_t
             .x1 = min_x - pad, .y1 = min_y - pad,
             .x2 = max_x + pad, .y2 = max_y + pad,
         };
+        /* Only the current framebuffer strip can consume mask coverage. */
+        mask.x1 = sgl_max(mask.x1, surf->x1);
+        mask.y1 = sgl_max(mask.y1, surf->y1);
+        mask.x2 = sgl_min(mask.x2, surf->x2);
+        mask.y2 = sgl_min(mask.y2, surf->y2);
+        if (mask.x1 > mask.x2 || mask.y1 > mask.y2) return;
         const int32_t bytes = (mask.x2 - mask.x1 + 1) * (mask.y2 - mask.y1 + 1);
         if (bytes <= 0) return;
         mask.data = sgl_malloc((uint32_t)bytes);
