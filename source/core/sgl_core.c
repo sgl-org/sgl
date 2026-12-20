@@ -32,7 +32,8 @@
 #include <sgl_font.h>
 
 /* desktop (page) background color */
-#define  SGL_DESKTOP_COLOR   sgl_rgb(255, 255, 255)
+#define  SGL_DESKTOP_COLOR                 sgl_rgb(255, 255, 255)
+#define  SGL_SCREEN_TRANSITION_FRAME_MS    (16U)
 
 /* current sgl system variable, do not used it */
 sgl_system_t sgl_system;
@@ -47,6 +48,35 @@ const uint8_t sgl_opa2_table[4]  = {0, 85, 170, 255};
  * the memory pool, it will be used to allocate memory for the page pool
 */
 static uint8_t sgl_mem_pool[CONFIG_SGL_HEAP_MEMORY_SIZE];
+
+/**
+ * @brief screen transition
+ * @param none
+ * @return none
+ * @note this function will cancel the screen transition, and set the effect to NONE
+ */
+static void sgl_screen_trans_cancel(void)
+{
+    sgl_system.sgl_screen_trans.effect = SGL_SCREEN_EFFECT_NONE;
+    sgl_system.sgl_screen_trans.previous = NULL;
+}
+
+/**
+ * @brief cancel the screen transition
+ * @param none
+ * @return none
+ * @note this function will cancel the screen transition if the previous page is the same as the parameter obj
+ */
+static void sgl_screen_trans_cancel_page(sgl_obj_t *obj)
+{
+    if (sgl_system.sgl_screen_trans.effect != SGL_SCREEN_EFFECT_NONE &&
+        sgl_system.sgl_screen_trans.previous == obj) {
+        sgl_screen_trans_cancel();
+        if (sgl_system.fbdev.active != NULL) {
+            sgl_obj_set_dirty(sgl_system.fbdev.active);
+        }
+    }
+}
 
 /**
  * @brief register the frame buffer device
@@ -725,6 +755,7 @@ static inline void sgl_dirty_area_init(void)
 static int sgl_ctx_init(void)
 {
     sgl_obj_t *obj;
+    sgl_screen_trans_cancel();
 
     /* init memory pool */
     sgl_mm_init(sgl_mem_pool, sizeof(sgl_mem_pool));
@@ -803,13 +834,34 @@ int sgl_reset(void)
  * @param obj object, that you want to set an object as active page
  * @return none
  */
-void sgl_screen_load(sgl_obj_t *obj)
+void sgl_screen_load(sgl_obj_t *obj, sgl_screen_effect_t effect)
 {
+    sgl_obj_t *previous;
+    const uint32_t effect_value = (uint32_t)effect;
+
     SGL_ASSERT(obj != NULL);
+    previous = sgl_system.fbdev.active;
     sgl_system.fbdev.active = obj;
 
     /* initialize dirty area */
     sgl_dirty_area_init();
+
+    if (previous != NULL && previous != obj &&
+        effect_value != SGL_SCREEN_EFFECT_NONE &&
+        effect_value <= SGL_SCREEN_EFFECT_FADE) {
+        sgl_system.sgl_screen_trans.previous = previous;
+        sgl_system.sgl_screen_trans.start_tick = sgl_tick_get();
+        sgl_system.sgl_screen_trans.progress = 0;
+        sgl_system.sgl_screen_trans.last_progress = UINT8_MAX;
+        sgl_system.sgl_screen_trans.effect = (uint8_t)effect_value;
+    }
+    else {
+        if (effect_value > SGL_SCREEN_EFFECT_FADE) {
+            SGL_LOG_WARN("sgl_screen_load: invalid screen transition effect");
+        }
+        sgl_screen_trans_cancel();
+    }
+
     sgl_obj_set_dirty(obj);
 }
 
@@ -1026,6 +1078,7 @@ int sgl_obj_init(sgl_obj_t *obj, sgl_obj_t *parent)
 static void sgl_obj_cleanup(sgl_obj_t *obj)
 {
     sgl_event_t evt = { .type = SGL_EVENT_DESTROYED,};
+    sgl_screen_trans_cancel_page(obj);
     sgl_event_ctx_cleanup(obj);
     /* check construct function */
     SGL_ASSERT(obj->construct_fn != NULL);
@@ -1826,13 +1879,128 @@ void sgl_obj_set_layout(sgl_obj_t *obj, sgl_layout_desc_t *desc)
 }
 
 /**
+ * @brief Update transition progress and report whether a new frame is needed.
+ * @return true if a new frame is needed.
+ * @note This function should be called periodically to update the transition progress.
+ */
+static bool sgl_screen_trans_update(void)
+{
+    uint32_t elapsed;
+
+    elapsed = sgl_tick_get() - sgl_system.sgl_screen_trans.start_tick;
+    if (elapsed >= SGL_SCREEN_TRANSITION_DURATION_MS) {
+        sgl_system.sgl_screen_trans.progress = UINT8_MAX;
+    }
+    else {
+        elapsed = elapsed / SGL_SCREEN_TRANSITION_FRAME_MS * SGL_SCREEN_TRANSITION_FRAME_MS;
+        sgl_system.sgl_screen_trans.progress = (uint8_t)(elapsed * UINT8_MAX / SGL_SCREEN_TRANSITION_DURATION_MS);
+    }
+
+    if (sgl_system.sgl_screen_trans.progress ==
+        sgl_system.sgl_screen_trans.last_progress) {
+        return false;
+    }
+
+    sgl_system.sgl_screen_trans.last_progress = sgl_system.sgl_screen_trans.progress;
+    return true;
+}
+
+/**
+ * @brief Translate every object in a page without allocating a temporary list.
+ * @param root The root object of the page.
+ * @param dx The horizontal offset.
+ * @param dy The vertical offset.
+ * @return none
+ */
+static void sgl_screen_shift_tree(sgl_obj_t *root, int16_t dx, int16_t dy)
+{
+    sgl_obj_t *obj = root;
+
+    while (obj != NULL) {
+        obj->coords.x1 = (int16_t)(obj->coords.x1 + dx);
+        obj->coords.x2 = (int16_t)(obj->coords.x2 + dx);
+        obj->coords.y1 = (int16_t)(obj->coords.y1 + dy);
+        obj->coords.y2 = (int16_t)(obj->coords.y2 + dy);
+        obj->area.x1 = (int16_t)(obj->area.x1 + dx);
+        obj->area.x2 = (int16_t)(obj->area.x2 + dx);
+        obj->area.y1 = (int16_t)(obj->area.y1 + dy);
+        obj->area.y2 = (int16_t)(obj->area.y2 + dy);
+
+        if (obj->child != NULL) {
+            obj = obj->child;
+            continue;
+        }
+        while (obj != root && obj->sibling == NULL) {
+            obj = obj->parent;
+        }
+        if (obj == root) {
+            break;
+        }
+        obj = obj->sibling;
+    }
+}
+
+/**
+ * @brief Get the offsets of the old and new screens for a screen transition.
+ * @param old_x The horizontal offset of the old screen.
+ * @param old_y The vertical offset of the old screen.
+ * @param new_x The horizontal offset of the new screen.
+ * @param new_y The vertical offset of the new screen.
+ * @return none
+ */
+static void sgl_screen_trans_get_offsets(int16_t *old_x, int16_t *old_y, int16_t *new_x, int16_t *new_y)
+{
+    const int32_t progress = sgl_system.sgl_screen_trans.progress;
+    const int32_t width = SGL_SCREEN_WIDTH;
+    const int32_t height = SGL_SCREEN_HEIGHT;
+    int32_t distance;
+    int32_t eased;
+
+    *old_x = 0;
+    *old_y = 0;
+    *new_x = 0;
+    *new_y = 0;
+
+    switch (sgl_system.sgl_screen_trans.effect) {
+    case SGL_SCREEN_EFFECT_SLIDE_LEFT:
+        distance = width * progress / UINT8_MAX;
+        *old_x = (int16_t)-distance;
+        *new_x = (int16_t)(width - distance);
+        break;
+    case SGL_SCREEN_EFFECT_SLIDE_RIGHT:
+        distance = width * progress / UINT8_MAX;
+        *old_x = (int16_t)distance;
+        *new_x = (int16_t)(distance - width);
+        break;
+    case SGL_SCREEN_EFFECT_SLIDE_UP:
+        distance = height * progress / UINT8_MAX;
+        *old_y = (int16_t)-distance;
+        *new_y = (int16_t)(height - distance);
+        break;
+    case SGL_SCREEN_EFFECT_SLIDE_DOWN:
+        distance = height * progress / UINT8_MAX;
+        *old_y = (int16_t)distance;
+        *new_y = (int16_t)(distance - height);
+        break;
+    case SGL_SCREEN_EFFECT_POPUP:
+        eased = UINT8_MAX - (UINT8_MAX - progress) * (UINT8_MAX - progress) / UINT8_MAX;
+        *new_y = (int16_t)((height / 3) * (UINT8_MAX - eased) / UINT8_MAX);
+        break;
+    case SGL_SCREEN_EFFECT_NONE:
+    case SGL_SCREEN_EFFECT_FADE:
+    default:
+        break;
+    }
+}
+
+/**
  * @brief draw object slice completely
  * @param obj it should point to active root object
  * @param surf surface that draw to
  * @param dirty_h dirty height
  * @return none
  */
-static inline void draw_obj_slice(sgl_obj_t *obj, sgl_surf_t *surf)
+static inline void draw_obj_slice(sgl_obj_t *obj, sgl_surf_t *surf, bool flush)
 {
     int top = 0;
     sgl_event_t evt;
@@ -1884,8 +2052,45 @@ static inline void draw_obj_slice(sgl_obj_t *obj, sgl_surf_t *surf)
 #if (CONFIG_SGL_MONITOR_TRACE)
     sgl_monitor_trace(surf);
 #endif
-    /* flush dirty area into screen */
-    sgl_fbdev_flush_area((sgl_area_t*)surf, surf->buffer);
+
+    if (sgl_system.sgl_screen_trans.effect == SGL_SCREEN_EFFECT_FADE) {
+        uint8_t fade_black;
+        if (sgl_system.sgl_screen_trans.progress < 128) {
+            fade_black = (uint8_t)(sgl_system.sgl_screen_trans.progress * 2U);
+        } else {
+            fade_black = (uint8_t)((UINT8_MAX - sgl_system.sgl_screen_trans.progress) * 2U);
+        }
+        if (fade_black != 0) {
+            for (uint32_t i = 0; i < (uint32_t)surf->w * surf->h; ++i) {
+                surf->buffer[i] = sgl_color_mixer(SGL_COLOR_BLACK, surf->buffer[i], fade_black);
+            }
+        }
+    }
+
+    if (flush) {
+        /* Flush after both pages have been composed into the same buffer. */
+        sgl_fbdev_flush_area((sgl_area_t*)surf, surf->buffer);
+    }
+}
+
+static inline void draw_transition_slice(sgl_surf_t *surf)
+{
+    sgl_obj_t *page;
+
+    if (sgl_system.sgl_screen_trans.effect == SGL_SCREEN_EFFECT_NONE) {
+        draw_obj_slice(sgl_system.fbdev.active, surf, true);
+        return;
+    }
+
+    if (sgl_system.sgl_screen_trans.effect == SGL_SCREEN_EFFECT_FADE) {
+        page = (sgl_system.sgl_screen_trans.progress < 128) ?
+               sgl_system.sgl_screen_trans.previous : sgl_system.fbdev.active;
+        draw_obj_slice(page, surf, true);
+        return;
+    }
+
+    draw_obj_slice(sgl_system.sgl_screen_trans.previous, surf, false);
+    draw_obj_slice(sgl_system.fbdev.active, surf, true);
 }
 
 /**
@@ -1964,8 +2169,14 @@ static inline void sgl_dirty_area_harvest(sgl_obj_t *obj)
 static inline void sgl_draw_task(sgl_fbdev_t *fbdev, sgl_area_t *dirty_area, uint8_t dirty_num)
 {
     sgl_surf_t *surf = &fbdev->surf;
-    sgl_obj_t  *head = fbdev->active;
     sgl_area_t *dirty = NULL;
+    int16_t old_x = 0, old_y = 0, new_x = 0, new_y = 0;
+
+    if (sgl_system.sgl_screen_trans.effect != SGL_SCREEN_EFFECT_NONE) {
+        sgl_screen_trans_get_offsets(&old_x, &old_y, &new_x, &new_y);
+        sgl_screen_shift_tree(sgl_system.sgl_screen_trans.previous, old_x, old_y);
+        sgl_screen_shift_tree(fbdev->active, new_x, new_y);
+    }
 
     /* dirty area number must less than SGL_DIRTY_AREA_MAX */
     for (uint8_t i = 0; i < dirty_num; i++) {
@@ -2022,14 +2233,19 @@ static inline void sgl_draw_task(sgl_fbdev_t *fbdev, sgl_area_t *dirty_area, uin
             fbdev->fb_ready &= ~(1 << fbdev->fb_emit);
 
             /* draw object slice until the dirty area is finished */
-            draw_obj_slice(head, surf);
+            draw_transition_slice(surf);
             surf->y1 += draw_h;
         }
 #else
         /* wait current framebuffer for ready */
         while (sgl_fbdev_flush_wait_ready(fbdev));
-        draw_obj_slice(head, surf);
+        draw_transition_slice(surf);
 #endif
+    }
+
+    if (sgl_system.sgl_screen_trans.effect != SGL_SCREEN_EFFECT_NONE) {
+        sgl_screen_shift_tree(sgl_system.sgl_screen_trans.previous, (int16_t)-old_x, (int16_t)-old_y);
+        sgl_screen_shift_tree(fbdev->active, (int16_t)-new_x, (int16_t)-new_y);
     }
 }
 
@@ -2041,15 +2257,28 @@ static inline void sgl_draw_task(sgl_fbdev_t *fbdev, sgl_area_t *dirty_area, uin
  */
 void sgl_task_handler_sync(void)
 {
+    bool trans_changed = false;
+
     /* event and animation task */
     sgl_event_task();
     sgl_anim_task();
+    if (sgl_system.sgl_screen_trans.effect != SGL_SCREEN_EFFECT_NONE) {
+        trans_changed = sgl_screen_trans_update();
+    }
 
     if (sgl_system.fbdev.update_flag) {
         /* foreach all object tree and calculate dirty area */
         sgl_dirty_area_harvest(sgl_system.fbdev.active);
         /* reset the flag */
         sgl_system.fbdev.update_flag = 0;
+    }
+
+    if (trans_changed) {
+        sgl_system.fbdev.dirty_num = 1;
+        sgl_system.fbdev.dirty[0] = (sgl_area_t) {
+            .x1 = 0, .y1 = 0,
+            .x2 = SGL_SCREEN_WIDTH - 1, .y2 = SGL_SCREEN_HEIGHT - 1,
+        };
     }
 
 #if (CONFIG_SGL_DIRTY_AREA_TRACE)
@@ -2077,6 +2306,10 @@ void sgl_task_handler_sync(void)
 
     /* clear dirty area and fullscreen flag */
     sgl_system.fbdev.dirty_num = 0;
+    if (sgl_system.sgl_screen_trans.effect != SGL_SCREEN_EFFECT_NONE &&
+        sgl_system.sgl_screen_trans.progress == UINT8_MAX) {
+        sgl_screen_trans_cancel();
+    }
 }
 
 /**

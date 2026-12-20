@@ -561,6 +561,22 @@ typedef struct sgl_fbdev {
 } sgl_fbdev_t;
 
 /**
+ * @brief sgl screen transition struct
+ * @previous: previous page
+ * start_tick: start tick time, ms
+ * progress: progress of transition, 0~100
+ * last_progress: last progress of transition, 0~100
+ * effect: transition effect type
+ */
+typedef struct {
+    sgl_obj_t *previous;
+    uint32_t   start_tick;
+    uint8_t    progress;
+    uint8_t    last_progress;
+    uint8_t    effect;
+} sgl_screen_trans_t;
+
+/**
  * @brief sgl log print device struct
  * @logdev: log print callback function pointer
  * @fbdev: framebuffer device
@@ -584,6 +600,7 @@ typedef struct sgl_system {
 #if (CONFIG_SGL_LOG_LEVEL > SGL_LOG_LEVEL_NONE)
     void               (*logdev)(const char *str);
 #endif
+    sgl_screen_trans_t sgl_screen_trans;
 } sgl_system_t;
 
 /**
@@ -1704,11 +1721,29 @@ static inline int16_t sgl_obj_get_radius(sgl_obj_t *obj)
 }
 
 /**
- * @brief set current object as screen object
- * @param obj object, that you want to set an object as active page
- * @return none
+ * @brief Screen transition effect used by sgl_screen_load().
  */
-void sgl_screen_load(sgl_obj_t *obj);
+typedef enum {
+    SGL_SCREEN_EFFECT_NONE = 0,
+    SGL_SCREEN_EFFECT_SLIDE_LEFT,
+    SGL_SCREEN_EFFECT_SLIDE_RIGHT,
+    SGL_SCREEN_EFFECT_SLIDE_UP,
+    SGL_SCREEN_EFFECT_SLIDE_DOWN,
+    SGL_SCREEN_EFFECT_POPUP,
+    SGL_SCREEN_EFFECT_FADE,
+} sgl_screen_effect_t;
+
+#define SGL_SCREEN_TRANSITION_DURATION_MS 240U
+
+/**
+ * @brief Set current object as screen object, optionally animating the switch.
+ * @param obj object that you want to set as the active page
+ * @param effect transition effect; NONE switches immediately
+ * @return none
+ * @note Transitions take SGL_SCREEN_TRANSITION_DURATION_MS. Keep the outgoing page
+ *       alive until the transition ends; no extra framebuffer or heap buffer is used.
+ */
+void sgl_screen_load(sgl_obj_t *obj, sgl_screen_effect_t effect);
 
 /**
  * @brief get current screen object
