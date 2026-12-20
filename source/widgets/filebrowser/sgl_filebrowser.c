@@ -344,8 +344,9 @@ static void sgl_filebrowser_release_cache(sgl_filebrowser_t *fb)
 
 static bool sgl_filebrowser_ensure_cache(sgl_filebrowser_t *fb, uint16_t capacity)
 {
-    if (capacity < SGL_FILEBROWSER_CACHE_MIN) {
-        capacity = SGL_FILEBROWSER_CACHE_MIN;
+    /* The caller has already excluded empty data sets and included overscan. */
+    if (fb->item_num < capacity) {
+        capacity = (uint16_t)fb->item_num;
     }
     if (fb->cache_items != NULL && fb->item_capacity == capacity) {
         return true;
