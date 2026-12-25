@@ -124,7 +124,7 @@ sgl/
 │   ├── widgets/            # 50+ built-in widgets (one directory per widget)
 │   ├── fonts/              # Built-in fonts (Consolas / Song / icon font)
 │   ├── fs/                 # File system adapters: fatfs / littlefs / ramfs
-│   ├── mm/                 # Memory algorithms: lwmem / tlsf / mtlsf / umm_malloc
+│   ├── mm/                 # Memory algorithms: lwmem / tlsf / mtlsf / umm_malloc / zephyr_mm
 │   ├── components/         # Extensions: timer, etc.
 │   ├── include/            # Public headers (sgl_core.h / sgl_event.h / ...)
 │   └── examples/           # Example code for every widget — the best way to learn SGL

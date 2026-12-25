@@ -29,7 +29,7 @@
 |---|---|---:|
 | `SGL_HEAP_ALGO` | `CONFIG_SGL_HEAP_ALGO` | `lwmem` |
 | `SGL_HEAP_MEMORY_SIZE` | `CONFIG_SGL_HEAP_MEMORY_SIZE` | `10240` B |
-| TLSF 专用：`CONFIG_SGL_TLSF_INDEX_MAX` | 当前 CMake 未提供对应变量，需显式定义 | fallback `13`（仅 heap-size 宏未定义时） |
+| TLSF 专用：`CONFIG_SGL_TLSF_INDEX_MAX` | 由 `CONFIG_SGL_HEAP_MEMORY_SIZE` 自动推导，可选显式覆盖 | 自动（如堆 10240 B 时为 14） |
 
 堆用于 SGL 运行时动态对象和缓冲区，例如 widget、AVI 帧缓存、JPEG 解码工作区、索引表等。配置值表示**交给 allocator 管理的内存区域总大小**，并不代表应用可以完整使用每一个字节：allocator 元数据、对齐、碎片和仍存活的对象都会占用空间。
 
@@ -65,13 +65,13 @@ set(SGL_HEAP_ALGO lwmem)
 
 ### `CONFIG_SGL_TLSF_INDEX_MAX`（仅 TLSF）
 
-该值控制 TLSF 空闲链表的一级索引范围。当前 CMake 生成模板 `cmake/config.h.in` 没有导出 TLSF 索引变量；`source/include/sgl_cfgfix.h` 中的 fallback 默认值为 `13`，但它位于 heap-size fallback 条件内。使用 TLSF 前，应在实际配置头中显式定义该宏，并确认数值与堆大小及 TLSF 实现匹配：
+该值控制 TLSF 空闲链表的一级索引范围。默认无需手动配置：`source/mm/tlsf/tlsf.h` 会根据 `CONFIG_SGL_HEAP_MEMORY_SIZE` 自动推导（取堆大小的位宽 `floor(log2(size)) + 1`，32 位限制在 `8..31`，64 位限制在 `8..63`），保证 `1 << CONFIG_SGL_TLSF_INDEX_MAX` 大于堆大小。如需固定索引，仍可在配置头中显式定义覆盖：
 
 ```c
-#define CONFIG_SGL_TLSF_INDEX_MAX 13
+#define CONFIG_SGL_TLSF_INDEX_MAX 14
 ```
 
-索引范围需要覆盖配置堆可能出现的最大块；设置不匹配可能限制可管理块大小，或导致编译、初始化或分配失败。`configure.md` 中的索引建议可作为起点，最终应以当前 TLSF 实现要求为准。
+`source/mm/tlsf/sgl_mm.c` 会在编译期检查索引与堆大小是否匹配，不合法时通过 `#error` 报错；各算法的最小/最大堆范围见 `source/mm/README.md`。
 
 ### `SGL_HEAP_MEMORY_SIZE`
 
@@ -98,9 +98,10 @@ set(SGL_HEAP_MEMORY_SIZE 262144)
 | allocator | 本仓库中的特点 | 适用场景 / 注意事项 |
 |---|---|---|
 | `lwmem` | 轻量、面向嵌入式，当前默认；SGL 适配层支持 `sgl_mm_add_pool()`。 | 通用 MCU 场景，希望降低 RAM/ROM 开销时优先考虑。 |
-| `tlsf` | Two-Level Segregated Fit；上游实现支持多个 pool，分配行为面向实时场景并关注碎片控制；需要设置合适的 TLSF 索引上限。 | 需要可预测分配行为，或需要额外 pool 的项目。 |
+| `tlsf` | Two-Level Segregated Fit；上游实现支持多个 pool，分配行为面向实时场景并关注碎片控制；索引上限默认按堆大小自动推导，可选显式覆盖。 | 需要可预测分配行为，或需要额外 pool 的项目。 |
 | `mtlsf` | TLSF 风格 allocator；索引范围由 `CONFIG_SGL_HEAP_MEMORY_SIZE` 自动推导；本实现定义 pool 最小为 2048 B，初始化后不支持增加 pool。 | 只有一个连续 heap 区域，希望省去手动设置 TLSF 索引时。 |
 | `umm_malloc` | 嵌入式 allocator；上游实现提供 fit 策略和诊断能力。SGL 适配层初始化一个 heap，`sgl_mm_add_pool()` 会警告并忽略额外 pool。 | 需要其诊断能力且使用单个初始化 heap 的项目。 |
+| `zephyr_mm` | Zephyr 官方 `sys_heap` 分配器；按指针宽度自动选择 16/32 位块字段与 4/8 字节块头，仅支持单个连续 pool，`sgl_mm_add_pool()` 不支持。 | 希望使用 Zephyr 的 O(1) 分配器，且使用单个连续堆的项目。 |
 | `other` | 当前提供的是弱实现，直接转发到 C 库 `malloc/realloc/free`；`CONFIG_SGL_HEAP_MEMORY_SIZE` 不会限制这些 C 库分配。 | 桌面原型或项目自行提供强符号覆盖时。 |
 
 ### allocator 源码映射
@@ -114,20 +115,13 @@ set(SGL_HEAP_MEMORY_SIZE 262144)
 | `lwmem` | `lwmem/lwmem.c`、`lwmem/sgl_mm.c` |
 | `other` | `other/sgl_mm.c` |
 | `umm_malloc` | allocator 核心、info/integrity/poison 模块和 `umm_malloc/sgl_mm.c` |
+| `zephyr_mm` | `zephyr_mm/heap.c`、`zephyr_mm/sgl_mm.c`，并加入 `zephyr_mm/include` 头文件路径 |
 
 ## TLSF 索引配置
 
-TLSF 索引可按堆大小估算：堆大小每翻倍，索引最大值加 1。
+`CONFIG_SGL_TLSF_INDEX_MAX` 默认由 `CONFIG_SGL_HEAP_MEMORY_SIZE` 自动推导，无需按堆大小手动估算：取堆大小的位宽 `floor(log2(size)) + 1`，并限制在 32 位 `8..31`、64 位 `8..63`。例如默认 10240 B 堆自动得到索引 14。
 
-| 堆大小 | 建议 `CONFIG_SGL_TLSF_INDEX_MAX` |
-|---:|---:|
-| 1 KiB | 10 |
-| 2 KiB | 11 |
-| 4 KiB | 12 |
-| 8 KiB | 13 |
-| 16 KiB | 14 |
-
-配置范围通常为 10 到 31。该表只是估算起点；还应核对所选 TLSF 实现、目标堆上限以及最终实际编译使用的配置宏。
+若手动指定 `CONFIG_SGL_TLSF_INDEX_MAX`，每个索引对应的合法堆范围不同，且堆大小过小或超过该索引上限时编译期 `#error` 会报错。具体范围与计算方式见 `source/mm/README.md`。
 
 ## 堆大小估算
 
@@ -161,9 +155,9 @@ AVI widget、路径和索引表
 更换或调整 allocator 时建议按以下顺序检查：
 
 1. 在 `sgl/CMakeLists.txt` 修改 `SGL_HEAP_ALGO` 和 `SGL_HEAP_MEMORY_SIZE`。
-2. 使用 TLSF 时，在实际配置头中显式提供 `CONFIG_SGL_TLSF_INDEX_MAX`。
+2. 使用 TLSF 时无需手动设置 `CONFIG_SGL_TLSF_INDEX_MAX`（默认自动推导）；如需固定索引再显式覆盖。
 3. 确认对应 allocator 实现存在，且已加入当前构建目标。
-4. 重新配置并构建，使生成头文件与源码选择同步。
+4. 重新配置并构建，使生成头文件与源码选择同步；若堆大小不在所选算法允许范围内，编译期会通过 `#error` 报错。
 5. 检查 `build/generated/sgl_config.h`（或实际构建目录中的生成头）和运行时内存监视数据。
 
 ## 配置示例
@@ -191,7 +185,8 @@ set(SGL_HEAP_MEMORY_SIZE 262144)
 ## 常见问题
 
 - **改了错误的 CMake 文件，编译结果却没变化：** allocator 变量位于 SGL 子工程的 `sgl/CMakeLists.txt`，不是应用根目录的同名配置。检查当前实际构建的 SGL 源路径和生成头文件。
-- **TLSF 没设索引上限：** 根据 heap 范围检查 `CONFIG_SGL_TLSF_INDEX_MAX` 和实现约束。
+- **TLSF 索引：** 默认按堆大小自动推导；若手动指定 `CONFIG_SGL_TLSF_INDEX_MAX`，需确保堆大小在对应允许范围内，否则编译期 `#error` 会提示。各算法范围见 `source/mm/README.md`。
+- **堆大小超出 allocator 能力：** 各算法适配层会在编译期检查 `CONFIG_SGL_HEAP_MEMORY_SIZE`，超出最小/最大范围时直接 `#error`，具体范围见 `source/mm/README.md`。
 - **把配置字节数当成可用 payload：** 元数据、对齐和碎片会减少实际可分配容量。
 - **`mtlsf` 或 `umm_malloc` 需要多个 pool：** 本仓库对应的 SGL 适配层不支持初始化后追加 pool。
 - **把 `other` 当作受 heap size 限制的 allocator：** 当前 fallback 使用 C 运行库分配，配置 heap size 不会限制其实际分配。
