@@ -62,3 +62,12 @@ if(${SGL_HEAP_ALGO} STREQUAL "umm_malloc")
         ${CMAKE_CURRENT_LIST_DIR}/umm_malloc/sgl_mm.c
     )
 endif()
+
+if(${SGL_HEAP_ALGO} STREQUAL "zephyr_mm")
+    include_directories(${CMAKE_CURRENT_LIST_DIR}/zephyr_mm/include)
+    set(SGL_SOURCE
+        ${SGL_SOURCE}
+        ${CMAKE_CURRENT_LIST_DIR}/zephyr_mm/heap.c
+        ${CMAKE_CURRENT_LIST_DIR}/zephyr_mm/sgl_mm.c
+    )
+endif()

@@ -12,6 +12,38 @@
 #include <sgl_log.h>
 #include <sgl_cfgfix.h>
 
+/* Compile-time check of memory pool size range (CONFIG_SGL_HEAP_MEMORY_SIZE is the size of sgl_mem_pool) */
+#if (CONFIG_SGL_HEAP_MEMORY_SIZE) <= 0
+#error "lwmem: CONFIG_SGL_HEAP_MEMORY_SIZE must be greater than 0"
+#endif
+
+#if UINTPTR_MAX > 0xFFFFFFFFu
+#define SGL_LWMEM_PTR_SIZE 8
+#else
+#define SGL_LWMEM_PTR_SIZE 4
+#endif
+
+/* lwmem_block_t consists of the next pointer and size_t; LWMEM_ALIGN rounds up to LWMEM_CFG_ALIGN_NUM */
+#define SGL_LWMEM_BLOCK_META_SIZE \
+    (((2 * SGL_LWMEM_PTR_SIZE) + (LWMEM_CFG_ALIGN_NUM - 1)) & ~((LWMEM_CFG_ALIGN_NUM) - 1))
+
+#if LWMEM_CFG_FULL
+/* After alignment at least 2 minimum blocks are required (first block + end marker block); worst-case start alignment loses LWMEM_CFG_ALIGN_NUM - 1 bytes */
+#if (CONFIG_SGL_HEAP_MEMORY_SIZE) < \
+    (2 * SGL_LWMEM_BLOCK_META_SIZE + (LWMEM_CFG_ALIGN_NUM - 1))
+#error "lwmem: CONFIG_SGL_HEAP_MEMORY_SIZE is too small: must fit at least 2 lwmem block headers after alignment"
+#endif
+
+/* Block size uses the MSB of size_t as the allocated flag, so block size must be smaller than 2^(sizeof(size_t) * 8 - 1) */
+#if (CONFIG_SGL_HEAP_MEMORY_SIZE) > (SIZE_MAX >> 1)
+#error "lwmem: CONFIG_SGL_HEAP_MEMORY_SIZE is too large: block size must be smaller than 2^(sizeof(size_t) * 8 - 1)"
+#endif
+
+#if LWMEM_CFG_ENABLE_STATS && (CONFIG_SGL_HEAP_MEMORY_SIZE) > 0xFFFFFFFFULL
+#error "lwmem: CONFIG_SGL_HEAP_MEMORY_SIZE exceeds 32-bit lwmem_stats_t field range when LWMEM_CFG_ENABLE_STATS is enabled"
+#endif
+#endif /* LWMEM_CFG_FULL */
+
 static size_t g_heap_total = 0;
 extern lwmem_t lwmem_default;
 

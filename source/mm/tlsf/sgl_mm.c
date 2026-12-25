@@ -31,6 +31,47 @@
 #include <sgl_log.h>
 #include <sgl_cfgfix.h>
 
+/* Compile-time check of memory pool size range (must match constants inside tlsf.c) */
+#if (CONFIG_SGL_TLSF_INDEX_MAX) < 8 || (CONFIG_SGL_TLSF_INDEX_MAX) > \
+    ((UINTPTR_MAX > 0xFFFFFFFFu) ? 63 : 31)
+#error "tlsf: CONFIG_SGL_TLSF_INDEX_MAX out of range (8..31 for 32-bit, 8..63 for 64-bit)"
+#endif
+
+/* TLSF_64BIT is not enabled in tlsf.c, so ALIGN_SIZE_LOG2 is fixed to 2; SL_INDEX_COUNT_LOG2 is 5 */
+#define SGL_TLSF_ALIGN_SIZE_LOG2 2
+#define SGL_TLSF_FL_INDEX_SHIFT  (5 + SGL_TLSF_ALIGN_SIZE_LOG2)
+#define SGL_TLSF_FL_INDEX_COUNT  ((CONFIG_SGL_TLSF_INDEX_MAX) - SGL_TLSF_FL_INDEX_SHIFT + 1)
+
+#if UINTPTR_MAX > 0xFFFFFFFFu
+#define SGL_TLSF_PTR_SIZE 8
+/* sizeof(control_t): 32(block_null) + 4(fl_bitmap) + 4*F(sl_bitmap) + 8-byte alignment padding + 32*8*F(blocks) */
+#define SGL_TLSF_CONTROL_SIZE \
+    ((36 + 260 * SGL_TLSF_FL_INDEX_COUNT) + (((SGL_TLSF_FL_INDEX_COUNT) & 1) ? 0 : 4))
+#else
+#define SGL_TLSF_PTR_SIZE 4
+/* sizeof(control_t): 16(block_null) + 4(fl_bitmap) + 4*F(sl_bitmap) + 32*4*F(blocks) */
+#define SGL_TLSF_CONTROL_SIZE (20 + 132 * SGL_TLSF_FL_INDEX_COUNT)
+#endif
+
+#define SGL_TLSF_POOL_OVERHEAD  (2 * SGL_TLSF_PTR_SIZE) /* tlsf_pool_overhead() */
+#define SGL_TLSF_BLOCK_SIZE_MIN (3 * SGL_TLSF_PTR_SIZE) /* tlsf_block_size_min() */
+#define SGL_TLSF_BLOCK_SIZE_MAX (1ULL << (CONFIG_SGL_TLSF_INDEX_MAX))
+
+/* Minimum: control structure + pool overhead + minimum block */
+#define SGL_TLSF_MIN_POOL_SIZE \
+    (SGL_TLSF_CONTROL_SIZE + SGL_TLSF_POOL_OVERHEAD + SGL_TLSF_BLOCK_SIZE_MIN)
+/* Maximum: the largest block in the pool must be strictly smaller than block_size_max (equal maps to an out-of-range fl index) */
+#define SGL_TLSF_MAX_POOL_SIZE \
+    (SGL_TLSF_CONTROL_SIZE + SGL_TLSF_POOL_OVERHEAD + SGL_TLSF_BLOCK_SIZE_MAX - 1)
+
+#if (CONFIG_SGL_HEAP_MEMORY_SIZE) < SGL_TLSF_MIN_POOL_SIZE
+#error "tlsf: CONFIG_SGL_HEAP_MEMORY_SIZE is too small for TLSF control structure and minimum block; increase heap size or check CONFIG_SGL_TLSF_INDEX_MAX"
+#endif
+
+#if (CONFIG_SGL_HEAP_MEMORY_SIZE) > SGL_TLSF_MAX_POOL_SIZE
+#error "tlsf: CONFIG_SGL_HEAP_MEMORY_SIZE is too large for CONFIG_SGL_TLSF_INDEX_MAX (pool block must be smaller than 1 << CONFIG_SGL_TLSF_INDEX_MAX); reduce heap size or define a larger CONFIG_SGL_TLSF_INDEX_MAX"
+#endif
+
 static tlsf_t mem_tlsf;
 static size_t g_total_pool_size = 0;
 
