@@ -68,7 +68,7 @@ static void sgl_slider_construct_cb(sgl_surf_t *surf, sgl_obj_t* obj, sgl_event_
     int16_t knob_r, fill_pos, radius;
     sgl_area_t bar;
     int value;
-    sgl_area_t old_dirty, dirty;
+    sgl_area_t old_dirty = obj->coords, dirty = obj->coords;
     sgl_area_t desc_area = obj->area;
 
     switch (evt->type) {
@@ -281,6 +281,34 @@ void sgl_slider_set_thickness(sgl_obj_t *obj, uint8_t thickness)
 void sgl_slider_set_value(sgl_obj_t *obj, uint8_t value)
 {
     sgl_slider_t *slider = sgl_container_of(obj, sgl_slider_t, obj);
+    if (slider->value == value && obj->construct_fn == sgl_slider_construct_cb) return;
+
+    /* Cover the old and new knob and the track between them, in either orientation. */
+    if (obj->construct_fn == sgl_slider_construct_cb &&
+        obj->parent && obj->parent == sgl_screen_act() && !obj->dirty && !obj->hide &&
+        !obj->destroyed && !obj->child) {
+        bool horizontal = slider->direct == SGL_DIRECT_HORIZONTAL;
+        int span = horizontal ? sgl_obj_get_width(obj) : sgl_obj_get_height(obj);
+        int half = (horizontal ? sgl_obj_get_height(obj) : sgl_obj_get_width(obj)) / 2;
+        if (span > 2 * half && half >= 3) {
+            int from = sgl_clamp(span * slider->value / 100 - obj->border, half - 1, span - half);
+            int to = sgl_clamp(span * value / 100 - obj->border, half - 1, span - half);
+            slider->value = value;
+            if (from == to) return;
+            int lo = sgl_min(from, to) - half;
+            int hi = sgl_max(from, to) + half;
+            sgl_area_t strip = obj->area;
+            if (horizontal) {
+                strip.x1 = sgl_max(strip.x1, obj->coords.x1 + lo);
+                strip.x2 = sgl_min(strip.x2, obj->coords.x1 + hi);
+            } else {
+                strip.y1 = sgl_max(strip.y1, obj->coords.y2 - hi);
+                strip.y2 = sgl_min(strip.y2, obj->coords.y2 - lo);
+            }
+            if (strip.x1 <= strip.x2 && strip.y1 <= strip.y2) sgl_update_area(&strip);
+            return;
+        }
+    }
     slider->value = value;
     sgl_obj_set_dirty(obj);
 }
