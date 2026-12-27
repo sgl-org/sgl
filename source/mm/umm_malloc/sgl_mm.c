@@ -7,10 +7,24 @@
  */
 
 #include "umm_malloc.h"
+#include "umm_malloc_cfgport.h"
 #include <stdint.h>
 #include <sgl_mm.h>
 #include <sgl_log.h>
 #include <sgl_cfgfix.h>
+
+/* Compile-time check of memory pool size range:
+ * sizeof(umm_block) = 4-byte header + body (max of UMM_BLOCK_BODY_SIZE - 4) = UMM_BLOCK_BODY_SIZE (8 bytes by default)
+ */
+#define SGL_UMM_BLOCK_SIZE (UMM_BLOCK_BODY_SIZE)
+
+#if ((CONFIG_SGL_HEAP_MEMORY_SIZE) / SGL_UMM_BLOCK_SIZE) < 8
+#error "umm_malloc: CONFIG_SGL_HEAP_MEMORY_SIZE is too small: heap must contain at least 8 blocks (UMM_MINBLOCKS)"
+#endif
+
+#if ((CONFIG_SGL_HEAP_MEMORY_SIZE) / SGL_UMM_BLOCK_SIZE) > 0x7FFF
+#error "umm_malloc: CONFIG_SGL_HEAP_MEMORY_SIZE is too large: heap must contain at most 32767 blocks (15-bit block index)"
+#endif
 
 /*
  * Forward declaration: umm_multi_free_heap_size is declared in umm_malloc_cfg.h

@@ -122,7 +122,7 @@ sgl/
 │   ├── widgets/            # 50+ 内置控件（每个控件独立目录）
 │   ├── fonts/              # 内置字体（Consolas / 宋体 / 图标字体）
 │   ├── fs/                 # 文件系统适配：fatfs / littlefs / ramfs
-│   ├── mm/                 # 内存管理算法：lwmem / tlsf / mtlsf / umm_malloc
+│   ├── mm/                 # 内存管理算法：lwmem / tlsf / mtlsf / umm_malloc / zephyr_mm
 │   ├── components/         # 扩展组件：timer 等
 │   ├── include/            # 公共头文件（sgl_core.h / sgl_event.h / ...）
 │   └── examples/           # 每个控件的示例代码，学习 SGL 的最佳入口

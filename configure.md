@@ -91,9 +91,9 @@ sgl_config.h是 SGL (Simple Graphics Library) 框架中的**功能配置**。
 
 | 宏定义 | 默认值 | 描述 |
 | :--- | :---: | :--- |
-| [CONFIG_SGL_HEAP_ALGO]| `lwmem` | 指定堆分配算法。`lwmem` 指的是适用于嵌入式系统的轻量级内存管理器。其他选项可能取决于端口实现。 |
+| [CONFIG_SGL_HEAP_ALGO]| `lwmem` | 指定堆分配算法，可选 `lwmem` / `tlsf` / `mtlsf` / `umm_malloc` / `zephyr_mm` / `other`。`lwmem` 指的是适用于嵌入式系统的轻量级内存管理器。其他选项可能取决于端口实现。 |
 | [CONFIG_SGL_HEAP_MEMORY_SIZE] | `10240` | GUI 堆的总大小（字节）。此内存用于创建小部件、缓冲区和其他动态结构。根据可用 RAM 进行调整。 |
-| [CONFIG_SGL_TLSF_INDEX_MAX]| `13` |  **(仅当使用 `tlsf` 算法时有效)** TLSF 分配器中空闲链表（free lists）的最大索引数。该值决定了内存块大小的分类粒度。<br>**推荐设置参考：**<br>- 1KB 内存 -> 设为 10<br>- 2KB 内存 -> 设为 11<br>- 4KB 内存 -> 设为 12<br>- 以此类推，每增加一倍内存，指数加 1。默认值 13 适用于约 8KB-16KB 左右的堆空间。|
+| [CONFIG_SGL_TLSF_INDEX_MAX]| 自动推导 | **(仅当使用 `tlsf` 算法时有效)** TLSF 分配器中空闲链表（free lists）的最大索引数，决定内存块大小的分类粒度。默认会根据 `CONFIG_SGL_HEAP_MEMORY_SIZE` 自动取堆大小的位宽（`floor(log2(size)) + 1`），无需手动调整；也可显式定义该宏覆盖自动值（32 位平台范围 8~31，64 位平台范围 8~63）。若手动指定过小导致堆超出最大块上限，编译时会通过 `#error` 报错。|
 
 ---
 

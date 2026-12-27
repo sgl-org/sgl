@@ -71,7 +71,7 @@ set(SGL_PANEL_PIXEL_DEPTH "16")
 set(SGL_EVENT_QUEUE_SIZE 16)
 set(SGL_SYSTICK_MS 10)
 set(SGL_DIRTY_AREA_THRESHOLD 64)
-set(SGL_HEAP_ALGO lwmem)
+set(SGL_HEAP_ALGO lwmem CACHE STRING "Heap allocator: lwmem / tlsf / mtlsf / umm_malloc / zephyr_mm / other")
 set(SGL_HEAP_MEMORY_SIZE 10240)
 set(SGL_QRCODE_MAX_VERSION 5)
 
