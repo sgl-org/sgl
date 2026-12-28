@@ -13,6 +13,7 @@
 | `mtlsf` | 2048 字节（`MEM_MIN_POOL_SIZE`） | 32 位：`< 2^37`<br>64 位：`< 2^38`（`274877906943` 字节） | `mtlsf/sgl_mm.c` |
 | `umm_malloc` | 64 字节（8 个块） | 262143 字节（32767 个块） | `umm_malloc/sgl_mm.c` |
 | `zephyr_mm` | big heap：70 字节<br>small heap：58 字节 | 默认（32 位块字段）：`17179869183` 字节<br>强制 `CONFIG_SYS_HEAP_SMALL_ONLY`：`262143` 字节 | `zephyr_mm/sgl_mm.c` |
+| `freertos_mm` | 32 位：31 字节<br>64 位：47 字节 | 32 位：`2^31 - 1`（`2147483647`）<br>64 位：`2^63 - 1`（`9223372036854775807`） | `freertos_mm/sgl_mm.c` |
 | `other` | 无限制 | 无限制 | `other/sgl_mm.c`（使用标准库 `malloc`，无范围检查） |
 
 > 说明：`tlsf` 一行是默认自动推导 `CONFIG_SGL_TLSF_INDEX_MAX` 时的有效范围；手动指定该宏时范围会随索引变化，详见下文 tlsf 小节。
@@ -93,6 +94,17 @@
   - 64 位平台固定走 big heap（`sizeof(void *) > 4`）；
   - 32 位平台小堆自动走 small heap，大堆自动走 big heap；
   - 显式定义 `CONFIG_SYS_HEAP_SMALL_ONLY` 时所有平台强制走 small heap。
+
+### freertos_mm
+
+- 使用 FreeRTOS-Kernel V11.3.3 的 `portable/MemMang/heap_4.c`（MIT）：单个连续堆上的首次适应 + 相邻空闲块合并算法。
+- 上游 `heap_4.c` 默认使用编译期静态数组 `ucHeap[configTOTAL_HEAP_SIZE]`；本适配在 `heap_4.c` 中增加了 `vPortDefineHeapRegion()`，用于接收 SGL 运行时传入的 `mem_start/len`。
+- 块头 `BlockLink_t` 由空闲链表指针和 `size_t xBlockSize` 组成，按 `portBYTE_ALIGNMENT = 8` 对齐，`xHeapStructSize` 32 位为 8 字节、64 位为 16 字节。
+- `xBlockSize` 最高位用于标记“已分配”，因此块大小必须小于 `2^(sizeof(size_t) * 8 - 1)`。
+- 最小值：最坏起始对齐损失 `7` 字节 + 一次最小对齐请求（32 位 `16` 字节、64 位 `24` 字节）+ 末尾结束标记块 `xHeapStructSize`（32 位 `8` 字节、64 位 `16` 字节），即 32 位 `31` 字节、64 位 `47` 字节。
+- 最大值：`SIZE_MAX >> 1`，即 32 位 `2147483647` 字节、64 位 `9223372036854775807` 字节。
+- `heap_4` 只管理单个连续堆区域，`sgl_mm_add_pool()` 不支持（会记录错误并触发断言）。
+- 适配层使用本地最小兼容头 `FreeRTOS.h` / `task.h`，将调度器挂起/恢复和临界区处理为空操作，适用于 SGL 单线程界面循环场景。
 
 ### other
 

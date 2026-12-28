@@ -71,3 +71,11 @@ if(${SGL_HEAP_ALGO} STREQUAL "zephyr_mm")
         ${CMAKE_CURRENT_LIST_DIR}/zephyr_mm/sgl_mm.c
     )
 endif()
+
+if(${SGL_HEAP_ALGO} STREQUAL "freertos_mm")
+    set(SGL_SOURCE
+        ${SGL_SOURCE}
+        ${CMAKE_CURRENT_LIST_DIR}/freertos_mm/heap_4.c
+        ${CMAKE_CURRENT_LIST_DIR}/freertos_mm/sgl_mm.c
+    )
+endif()
