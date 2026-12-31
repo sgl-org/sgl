@@ -1,45 +1,13 @@
-/* source/components/simple_timer/simple_timer.c
- *
- * MIT License
- *
- * Copyright(c) 2023-present All contributors of SGL
- * Document reference link: https://sgl-docs.readthedocs.io
- *
- * A light weight software timer component, kept apart from the built-in
- * components/timer (two level timing wheel) so that both implementations can
- * coexist: the API, the memory model and the feature set of this component are
- * fully independent from sgl_timer_*.
- *
- * Ported from: https://gitee.com/teletubbies-die-of-murder/simple_timer
- * Only the ports at the bottom of this file are wired to SGL: the tick comes
- * from sgl_tick_get() and the optional dynamic allocator from sgl_malloc() /
- * sgl_free(). Everything else is the original algorithm: the timers are kept in
- * a list sorted by deadline, so the handler only looks at the head, and every
- * time comparison is wrap safe.
- *
- * Permission is hereby granted, free of charge, to any person obtaining a copy
- * of this software and associated documentation files (the "Software"), to deal
- * in the Software without restriction, including without limitation the rights
- * to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
- * copies of the Software, and to permit persons to whom the Software is
- * furnished to do so, subject to the following conditions:
- *
- * The above copyright notice and this permission notice shall be included in all
- * copies or substantial portions of the Software.
- *
- * THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
- * IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
- * FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
- * AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
- * LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
- * OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
- * SOFTWARE.
- */
-
 #include "simple_timer.h"
 #include <string.h>
-#include <sgl_core.h>
-#include <sgl_mm.h>
+#include <stdio.h>
+
+#ifdef _WIN32
+#    include <windows.h> /* pc test only */
+#else
+// include your sys tick function
+#    include "cw32l012_systick.h"
+#endif
 
 #if SIMPLE_TIMER_USE_MEM_POOL && ((SIMPLE_TIMER_MAX_QUANTITY < 1) || (SIMPLE_TIMER_MAX_QUANTITY > 32))
 #    error "SIMPLE_TIMER_MAX_QUANTITY must be 1..32 when SIMPLE_TIMER_USE_MEM_POOL is enabled"
@@ -53,7 +21,7 @@ struct simple_timer
     void* user_data;
 #endif
     uint32_t deadline;
-    uint16_t interval;
+    uint16_t interval;       /* period in ms, must be >= 1 (0 is rejected) */
     uint16_t count     : 12; /* remaining firing count, SIMPLE_TIMER_REPEAT_INFINITE = forever */
     uint16_t priority  : 2;  /* priority level (0-3, higher = served first on equal deadline) */
     uint16_t active    : 1;  /* running flag: set by start(), cleared by stop()/exhaustion */
@@ -71,9 +39,7 @@ static bool            g_self_deleted = false; /* delete() hit the running timer
 
 void simple_timer_assert_port(const char* file, uint32_t line)
 {
-    (void)file;
-    (void)line;
-    SGL_LOG_ERROR("simple_timer assert: %s:%u", file, (unsigned int)line);
+    printf("simple_timer_assert_port: %s:%d\n", file, line);
     while (1)
     {
     };
@@ -88,21 +54,18 @@ void simple_timer_assert_port(const char* file, uint32_t line)
 
 /*-----------------------------------------------port start-------------------------------------------------*/
 
-/**
- * @brief  Tick source of the component.
- * @return Current SGL system tick in milliseconds.
- */
-uint32_t simple_timer_get_tick_port(void)
+static uint32_t simple_timer_get_tick_port(void)
 {
-    return sgl_tick_get();
+// TODO: return your platform tick source, then delete the #error below
+#ifdef _WIN32
+    return GetTickCount();
+#else
+    //#    error "you must delete this message and implement simple_timer_get_tick_port()"
+    return GetTick();
+#endif
 }
 
-/**
- * @brief  Allocate one timer block.
- * @param  size request size, the fixed block pool ignores it.
- * @return Pointer of the block, or NULL when no block is available.
- */
-void* simple_timer_malloc_port(uint32_t size)
+static void* simple_timer_malloc_port(uint32_t size)
 {
 #if SIMPLE_TIMER_USE_MEM_POOL
     uint32_t i;
@@ -126,15 +89,15 @@ void* simple_timer_malloc_port(uint32_t size)
     }
     return NULL; /* pool exhausted */
 #else
-    return sgl_malloc(size);
+#    ifdef _WIN32
+    return malloc(size);
+#    else
+#        error "you must delete this message and implement simple_timer_malloc_port()"
+#    endif
 #endif
 }
 
-/**
- * @brief  Release one timer block.
- * @param  ptr block returned by simple_timer_malloc_port().
- */
-void simple_timer_free_port(void* ptr)
+static void simple_timer_free_port(void* ptr)
 {
 #if SIMPLE_TIMER_USE_MEM_POOL
     uint32_t i;
@@ -153,7 +116,11 @@ void simple_timer_free_port(void* ptr)
         }
     }
 #else
-    sgl_free(ptr);
+#    ifdef _WIN32
+    free(ptr);
+#    else
+#        error "you must delete this message and implement simple_timer_free_port()"
+#    endif
 #endif
 }
 
@@ -194,7 +161,7 @@ static bool simple_timer_unlink(simple_timer_t* timer)
 }
 
 /**
- * @brief  Allocate a timer from the memory pool (or the SGL heap).
+ * @brief  Allocate a timer from the memory pool (or the user allocator).
  * @return Pointer to the timer, or NULL when no block is available.
  * @note   The block is zeroed and the repeat count is preset to
  *         SIMPLE_TIMER_REPEAT_INFINITE, so start() can be called right after configuration.
@@ -245,9 +212,10 @@ void simple_timer_delete(simple_timer_t* timer)
 /**
  * @brief Start a timer: compute its deadline and insert it into the sorted list.
  * @param timer Timer to start.
- * @return true on success, false if the interval is 0, the callback is NULL, the repeat
- *         count is exhausted, the timer is already running, or it is the timer currently
+ * @return true on success, false if the callback is NULL, the repeat count is exhausted,
+ *         the interval is 0, the timer is already running, or it is the timer currently
  *         executing its own callback.
+ * @note   interval must be >= 1 ms (zero-wait mode is not supported).
  */
 bool simple_timer_start(simple_timer_t* timer)
 {
@@ -255,8 +223,8 @@ bool simple_timer_start(simple_timer_t* timer)
     SIMPLE_TIMER_ASSERT(timer);
 #endif
 
-    /* Preconditions: not running, interval and callback configured, count remaining */
-    if (timer->active || timer->interval == 0 || timer->callback == NULL || timer->count == 0)
+    /* Preconditions: not running, callback configured, count remaining, valid interval */
+    if (timer->active || timer->callback == NULL || timer->count == 0 || timer->interval == 0)
     {
         return false;
     }
@@ -363,7 +331,7 @@ timer_priority_t simple_timer_get_priority(simple_timer_t* timer)
 /**
  * @brief Set the timer period.
  * @param timer Timer to configure.
- * @param interval Period in milliseconds, must be non-zero.
+ * @param interval Period in milliseconds; must be >= 1, 0 is rejected.
  * @return true on success, false if interval is 0.
  * @note  A running timer finishes its current period first; the new interval applies
  *        from the next reload.
@@ -486,9 +454,11 @@ bool simple_timer_get_auto_free(simple_timer_t* timer)
 }
 
 /**
- * @brief Fire every timer whose deadline has passed.
+ * @brief Fire at most one timer whose deadline has passed.
  * @note  The list is sorted by deadline, so only the head is checked: if it has not
  *        expired, none of the others has either.
+ * @note  One call dispatches at most one expired timer; the next expired timer is only
+ *        dispatched by the next handler() call.
  * @note  Must be called periodically, faster than the smallest interval.
  * @note  Inside a callback, any setter, stop() and delete() on the current timer are safe;
  *        start() on the current timer is rejected and direct field access is not allowed.
@@ -499,39 +469,41 @@ void simple_timer_handler(void)
     uint32_t        current_tick;
 
     current_tick = simple_timer_get_tick_port();
-    while (g_timer_list != NULL && (int32_t)(current_tick - g_timer_list->deadline) >= 0)
+    if (g_timer_list == NULL || (int32_t)(current_tick - g_timer_list->deadline) < 0)
     {
-        timer        = g_timer_list; /* take the earliest-deadline node off the list */
-        g_timer_list = timer->next;
-
-        g_executing = timer; /* which timer is running, so delete()/start() can detect "self" */
-        timer->callback(timer);
-        g_executing = NULL; /* callback done: no timer is executing anymore */
-
-        /* Stopped or deleted inside its own callback (delete() always calls stop() first) */
-        if (!timer->active)
-        {
-            if (g_self_deleted) /* delete() deferred the free until now: release the block */
-            {
-                g_self_deleted = false;
-                simple_timer_free_port(timer);
-            }
-            continue;
-        }
-
-        /* Repeat count exhausted: free the block if auto_free, otherwise just stop
-           (configuration is kept, so it can be started again) */
-        if (timer->count != SIMPLE_TIMER_REPEAT_INFINITE && --timer->count == 0)
-        {
-            if (timer->auto_free)
-                simple_timer_free_port(timer);
-            else
-                timer->active = false;
-            continue;
-        }
-
-        /* Auto-reload: compute the next deadline and put it back in sorted position */
-        timer->deadline = simple_timer_get_tick_port() + timer->interval;
-        simple_timer_insert_sorted(timer);
+        return; /* no expired timer: nothing to dispatch */
     }
+
+    timer        = g_timer_list; /* take the earliest-deadline node off the list */
+    g_timer_list = timer->next;
+
+    g_executing = timer; /* which timer is running, so delete()/start() can detect "self" */
+    timer->callback(timer);
+    g_executing = NULL; /* callback done: no timer is executing anymore */
+
+    /* Stopped or deleted inside its own callback (delete() always calls stop() first) */
+    if (!timer->active)
+    {
+        if (g_self_deleted) /* delete() deferred the free until now: release the block */
+        {
+            g_self_deleted = false;
+            simple_timer_free_port(timer);
+        }
+        return;
+    }
+
+    /* Repeat count exhausted: free the block if auto_free, otherwise just stop
+       (configuration is kept, so it can be started again) */
+    if (timer->count != SIMPLE_TIMER_REPEAT_INFINITE && --timer->count == 0)
+    {
+        if (timer->auto_free)
+            simple_timer_free_port(timer);
+        else
+            timer->active = false;
+        return;
+    }
+
+    /* Auto-reload: compute the next deadline and put it back in sorted position */
+    timer->deadline = simple_timer_get_tick_port() + timer->interval;
+    simple_timer_insert_sorted(timer);
 }
