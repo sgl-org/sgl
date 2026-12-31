@@ -1,38 +1,3 @@
-/* source/components/simple_timer/simple_timer.h
- *
- * MIT License
- *
- * Copyright(c) 2023-present All contributors of SGL
- * Document reference link: https://sgl-docs.readthedocs.io
- *
- * A light weight software timer component, kept apart from the built-in
- * components/timer (two level timing wheel) so that both implementations can
- * coexist: the API, the memory model and the feature set of this component are
- * fully independent from sgl_timer_*.
- *
- * Ported from: https://gitee.com/teletubbies-die-of-murder/simple_timer
- * (based on MultiTimer v2, improved with automatic reload, repeat count,
- *  wrap safe 32 bit tick arithmetic, priority and an internal fixed block pool)
- *
- * Permission is hereby granted, free of charge, to any person obtaining a copy
- * of this software and associated documentation files (the "Software"), to deal
- * in the Software without restriction, including without limitation the rights
- * to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
- * copies of the Software, and to permit persons to whom the Software is
- * furnished to do so, subject to the following conditions:
- *
- * The above copyright notice and this permission notice shall be included in all
- * copies or substantial portions of the Software.
- *
- * THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
- * IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
- * FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
- * AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
- * LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
- * OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
- * SOFTWARE.
- */
-
 #ifndef SIMPLE_TIMER_H
 #define SIMPLE_TIMER_H
 
@@ -47,7 +12,7 @@ extern "C" {
 /* -----------------------------------------------config start-------------------------------------------------*/
 
 #define SIMPLE_TIMER_USE_ASSERT    0        // 0 = assertions off, 1 = assertions on
-#define SIMPLE_TIMER_USE_MEM_POOL  1        // 1 = built-in fixed-block pool, 0 = SGL heap (sgl_malloc/sgl_free)
+#define SIMPLE_TIMER_USE_MEM_POOL  1        // 1 = built-in fixed-block pool, 0 = user-provided allocator ports
 #define SIMPLE_TIMER_USE_USER_DATA 1        // 1 = keep user_data field and its set/get API, 0 = remove them
 #define SIMPLE_TIMER_MAX_QUANTITY  8        // pool capacity (max concurrent timers), 1..32, pool mode only
 
