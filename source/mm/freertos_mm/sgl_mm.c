@@ -56,7 +56,7 @@ static size_t freertos_mm_usable_size(const void *p)
      * xBlockSize is the last size_t of that header and its MSB is set while
      * the block is allocated. */
     size_t block_size = *((const size_t *)p - 1);
-    block_size &= ~(SIZE_MAX >> 1);
+    block_size &= SIZE_MAX >> 1;
     return block_size - SGL_FREERTOS_BLOCK_HEADER;
 }
 
@@ -131,8 +131,8 @@ sgl_mm_monitor_t sgl_mm_get_monitor(void)
     mon.total_size = g_total_pool_size;
     mon.free_size = free_bytes;
     mon.used_size = g_total_pool_size - free_bytes;
-
-    uint32_t total_rate = (uint32_t)mon.used_size * 10000U / (uint32_t)g_total_pool_size;
+    
+    uint32_t total_rate = (uint64_t)mon.used_size * 10000U / (uint32_t)g_total_pool_size;
     int int_part = (int)(total_rate / 100);
     int dec_part = (int)(total_rate % 100);
     mon.used_rate = (size_t)((int_part << 8) | (dec_part & 0xFF));
