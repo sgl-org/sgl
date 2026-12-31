@@ -109,6 +109,10 @@ set(SGL_EXAMPLE_SOURCE
     ${SGL_EXAMPLE_DIR}/rect_pixmap/rect_pixmap.c        # sgl_rect_pixmap_examples
 )
 
+if(SGL_PAGE_MANAGER)
+    list(APPEND SGL_EXAMPLE_SOURCE ${SGL_EXAMPLE_DIR}/page_manager/page_manager.c)
+endif()
+
 # Extra translation units the examples above link against.  Keeping them here
 # means a consumer that enables one of these examples can never forget them:
 #
