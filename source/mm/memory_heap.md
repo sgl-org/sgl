@@ -102,6 +102,7 @@ set(SGL_HEAP_MEMORY_SIZE 262144)
 | `mtlsf` | TLSF 风格 allocator；索引范围由 `CONFIG_SGL_HEAP_MEMORY_SIZE` 自动推导；本实现定义 pool 最小为 2048 B，初始化后不支持增加 pool。 | 只有一个连续 heap 区域，希望省去手动设置 TLSF 索引时。 |
 | `umm_malloc` | 嵌入式 allocator；上游实现提供 fit 策略和诊断能力。SGL 适配层初始化一个 heap，`sgl_mm_add_pool()` 会警告并忽略额外 pool。 | 需要其诊断能力且使用单个初始化 heap 的项目。 |
 | `zephyr_mm` | Zephyr 官方 `sys_heap` 分配器；按指针宽度自动选择 16/32 位块字段与 4/8 字节块头，仅支持单个连续 pool，`sgl_mm_add_pool()` 不支持。 | 希望使用 Zephyr 的 O(1) 分配器，且使用单个连续堆的项目。 |
+| `freertos_mm` | FreeRTOS 官方 `heap_4`（单个连续堆上的首次适应 + 相邻空闲块合并算法）；`sgl_mm_add_pool()` 不支持。 | 希望使用 FreeRTOS 的内存管理算法，且使用单个连续堆的项目。 |
 | `other` | 当前提供的是弱实现，直接转发到 C 库 `malloc/realloc/free`；`CONFIG_SGL_HEAP_MEMORY_SIZE` 不会限制这些 C 库分配。 | 桌面原型或项目自行提供强符号覆盖时。 |
 
 ### allocator 源码映射
@@ -116,6 +117,7 @@ set(SGL_HEAP_MEMORY_SIZE 262144)
 | `other` | `other/sgl_mm.c` |
 | `umm_malloc` | allocator 核心、info/integrity/poison 模块和 `umm_malloc/sgl_mm.c` |
 | `zephyr_mm` | `zephyr_mm/heap.c`、`zephyr_mm/sgl_mm.c`，并加入 `zephyr_mm/include` 头文件路径 |
+| `freertos_mm` | `freertos_mm/heap_4.c`、`freertos_mm/sgl_mm.c`（`freertos_mm/FreeRTOS.h`、`freertos_mm/task.h` 为本地最小兼容头，无需额外头文件路径） |
 
 ## TLSF 索引配置
 
