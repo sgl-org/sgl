@@ -98,6 +98,7 @@
 #include "widgets/coverflow/sgl_coverflow.h"
 #include "widgets/scrollview/sgl_scrollview.h"
 #include "widgets/tabview/sgl_tabview.h"
+#include "widgets/scale/sgl_scale.h"
 #include "fs/fatfs/sgl_fatfs.h"
 #include "fs/littlefs/sgl_littlefs.h"
 #include "fs/ramfs/sgl_ramfs.h"
