@@ -304,6 +304,12 @@ void sgl_draw_icon(sgl_surf_t *surf, sgl_area_t *area, int16_t x, int16_t y, uin
         for (int col = clip.x1; col <= clip.x2; ++col, dot += 3, ++blend) {
             const uint16_t rgb565 = (uint16_t)dot[0] | ((uint16_t)dot[1] << 8);
             const uint8_t alpha_dot = (uint8_t)(((uint16_t)dot[2] * alpha + 127) / SGL_ALPHA_MAX);
+#if CONFIG_SGL_FBDEV_PIXEL_DEPTH == SGL_COLOR_RGB565
+            if (alpha_dot == SGL_ALPHA_MAX) {
+                *blend = sgl_rgb565_to_color(rgb565);
+                continue;
+            }
+#endif
             if (alpha_dot != 0) {
                 sgl_color_t color = sgl_color_mixer(sgl_rgb565_to_color(rgb565), *blend, alpha_dot);
                 *blend = color;
@@ -588,6 +594,16 @@ void sgl_draw_character(sgl_surf_t *surf, sgl_area_t *area, int16_t x, int16_t y
                     alpha_dot = ((dot[byte_index] >> shift) & 0x01) ? SGL_ALPHA_MAX : SGL_ALPHA_MIN;
                 }
 
+#if CONFIG_SGL_FBDEV_PIXEL_DEPTH == SGL_COLOR_RGB565
+                if (alpha_dot == 0) {
+                    ++blend;
+                    continue;
+                }
+                if (alpha_dot == SGL_ALPHA_MAX && alpha == SGL_ALPHA_MAX) {
+                    *blend++ = color;
+                    continue;
+                }
+#endif
                 color_mix = sgl_color_mixer(color, *blend, alpha_dot);
                 *blend = sgl_color_mixer(color_mix, *blend, alpha);
                 blend++;

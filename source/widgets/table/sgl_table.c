@@ -172,6 +172,11 @@ static void table_draw_cell(sgl_surf_t *surf, sgl_table_t *tbl, sgl_area_t *clip
                             int16_t font_h, uint16_t row, uint16_t col, sgl_color_t color,
                             int16_t y_min)
 {
+    if (y1 > surf->y2 || y1 + row_h <= surf->y1 ||
+        x1 > surf->x2 || x1 + cell_w <= surf->x1) {
+        return;
+    }
+
     const char *text = table_cell_text(tbl, row, col);
     int16_t text_w;
     int16_t x;

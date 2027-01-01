@@ -210,7 +210,20 @@ sgl_obj_t* sgl_battery_create(sgl_obj_t *parent)
 void sgl_battery_set_level(sgl_obj_t *obj, uint8_t level)
 {
     sgl_battery_t *b = sgl_container_of(obj, sgl_battery_t, obj);
-    b->level = level > 100 ? 100 : level;
+    const uint8_t prev = b->level;
+    b->level = sgl_min(level, 100);
+    if (obj->construct_fn == sgl_battery_construct_cb) {
+        if (prev == b->level) return;
+        if (!b->show_percentage) {
+            /* Match the rounded fill count and automatic colour thresholds used when drawing. */
+            const unsigned cells = sgl_min(sgl_max(b->cells, 1), SGL_BATTERY_MAX_CELLS);
+            bool same_color = b->fill_color.full ||
+                              ((prev <= 20) == (b->level <= 20) && (prev <= 50) == (b->level <= 50));
+            if (same_color && (prev * cells + 50) / 100 == (b->level * cells + 50) / 100) {
+                return;
+            }
+        }
+    }
     sgl_obj_set_dirty(obj);
 }
 

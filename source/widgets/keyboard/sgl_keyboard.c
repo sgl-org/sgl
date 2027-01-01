@@ -395,11 +395,17 @@ static void sgl_keyboard_construct_cb(sgl_surf_t *surf, sgl_obj_t* obj, sgl_even
         btn_coords.y1 = obj->coords.y1;
 
         for(int i = 0; i < KEYBOARD_BTN_LINES; i++) {
-            sgl_split_len(keybd_btn_width[key_mode][i], keyboard_btn_count[key_mode][i], body_w, keyboard->key_margin, btn_width);
-
             btn_coords.x1 = obj->coords.x1;
             btn_coords.y1 += keyboard->key_margin;
             btn_coords.y2 = btn_coords.y1 + btn_height[i] - 1;
+
+            if (btn_coords.y2 < surf->y1 || btn_coords.y1 > surf->y2) {
+                index += keyboard_btn_count[key_mode][i];
+                btn_coords.y1 += btn_height[i];
+                continue;
+            }
+
+            sgl_split_len(keybd_btn_width[key_mode][i], keyboard_btn_count[key_mode][i], body_w, keyboard->key_margin, btn_width);
 
             for(int j = 0; j < keyboard_btn_count[key_mode][i]; j++) {
                 btn_coords.x1 += keyboard->key_margin;

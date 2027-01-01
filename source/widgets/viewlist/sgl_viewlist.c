@@ -61,8 +61,9 @@ static void sgl_viewlist_release_cache(sgl_viewlist_t *viewlist)
 
 static bool sgl_viewlist_ensure_cache(sgl_viewlist_t *viewlist, uint16_t capacity)
 {
-    if (capacity < SGL_VIEWLIST_CACHE_MIN) {
-        capacity = SGL_VIEWLIST_CACHE_MIN;
+    /* The caller has already excluded empty data sets and included overscan. */
+    if (viewlist->item_num < capacity) {
+        capacity = (uint16_t)viewlist->item_num;
     }
     if (viewlist->cache_items != NULL && viewlist->cache_capacity == capacity) {
         return true;

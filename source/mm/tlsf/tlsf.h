@@ -39,8 +39,34 @@
 */
 
 #include <stddef.h>
+#include <stdint.h>
 #include <sgl_cfgfix.h>
 
+/*
+ * Auto-derivation of CONFIG_SGL_TLSF_INDEX_MAX:
+ * Use the bit width of CONFIG_SGL_HEAP_MEMORY_SIZE (floor(log2(size)) + 1),
+ * which guarantees 1 << CONFIG_SGL_TLSF_INDEX_MAX > heap size so the max block limit is always sufficient.
+ * It can still be overridden by explicitly defining CONFIG_SGL_TLSF_INDEX_MAX in the configuration.
+ */
+#define SGL_TLSF_BITLEN2(x)  ((x) >= 2 ? 2 : ((x) >= 1 ? 1 : 0))
+#define SGL_TLSF_BITLEN4(x)  ((x) >= (1ULL << 2) ? 2 + SGL_TLSF_BITLEN2((x) >> 2) : SGL_TLSF_BITLEN2(x))
+#define SGL_TLSF_BITLEN8(x)  ((x) >= (1ULL << 4) ? 4 + SGL_TLSF_BITLEN4((x) >> 4) : SGL_TLSF_BITLEN4(x))
+#define SGL_TLSF_BITLEN16(x) ((x) >= (1ULL << 8) ? 8 + SGL_TLSF_BITLEN8((x) >> 8) : SGL_TLSF_BITLEN8(x))
+#define SGL_TLSF_BITLEN32(x) ((x) >= (1ULL << 16) ? 16 + SGL_TLSF_BITLEN16((x) >> 16) : SGL_TLSF_BITLEN16(x))
+#define SGL_TLSF_BITLEN64(x) ((x) >= (1ULL << 32) ? 32 + SGL_TLSF_BITLEN32((x) >> 32) : SGL_TLSF_BITLEN32(x))
+
+#ifndef CONFIG_SGL_TLSF_INDEX_MAX
+#if UINTPTR_MAX > 0xFFFFFFFFu
+#define SGL_TLSF_AUTO_INDEX_LIMIT 63
+#else
+#define SGL_TLSF_AUTO_INDEX_LIMIT 31
+#endif
+#define SGL_TLSF_AUTO_INDEX \
+    ((SGL_TLSF_BITLEN64(CONFIG_SGL_HEAP_MEMORY_SIZE) < 8) ? 8 : \
+     (SGL_TLSF_BITLEN64(CONFIG_SGL_HEAP_MEMORY_SIZE) > SGL_TLSF_AUTO_INDEX_LIMIT) ? SGL_TLSF_AUTO_INDEX_LIMIT : \
+     SGL_TLSF_BITLEN64(CONFIG_SGL_HEAP_MEMORY_SIZE))
+#define CONFIG_SGL_TLSF_INDEX_MAX SGL_TLSF_AUTO_INDEX
+#endif
 
 #if defined(__cplusplus)
 extern "C" {

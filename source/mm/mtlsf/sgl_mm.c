@@ -31,6 +31,18 @@
 #include <sgl_log.h>
 #include <sgl_cfgfix.h>
 
+/* Compile-time check of memory pool size range */
+#if (CONFIG_SGL_HEAP_MEMORY_SIZE) < MEM_MIN_POOL_SIZE
+#error "mtlsf: CONFIG_SGL_HEAP_MEMORY_SIZE must be at least MEM_MIN_POOL_SIZE (2048 bytes)"
+#endif
+
+/* fl_bitmap is 32-bit, so first-level free-list indices must be < 32:
+ * FL_INDEX_COUNT = fls(CONFIG_SGL_HEAP_MEMORY_SIZE) + 1 - FL_INDEX_SHIFT <= 32
+ */
+#if (CONFIG_SGL_HEAP_MEMORY_SIZE) >= (1ULL << (31 + FL_INDEX_SHIFT))
+#error "mtlsf: CONFIG_SGL_HEAP_MEMORY_SIZE is too large for 32-bit fl_bitmap"
+#endif
+
 static size_t g_total_pool_size = 0;
 
 typedef struct {
