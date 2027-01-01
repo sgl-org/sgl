@@ -27,6 +27,9 @@
 
 #include <sgl_list.h>
 #include <sgl_core.h>
+#if CONFIG_SGL_PAGE_MANAGER
+#include <sgl_page_manager.h>
+#endif
 #include <sgl_anim.h>
 #include <sgl_types.h>
 #include <sgl_font.h>

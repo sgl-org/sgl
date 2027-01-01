@@ -25,3 +25,7 @@ set(SGL_SOURCE
     ${SGL_SOURCE}
     ${CMAKE_CURRENT_LIST_DIR}/timer/sgl_timer.c
 )
+
+if(SGL_PAGE_MANAGER)
+    list(APPEND SGL_SOURCE ${CMAKE_CURRENT_LIST_DIR}/page_manager/sgl_page_manager.c)
+endif()
