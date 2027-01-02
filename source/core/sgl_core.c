@@ -1834,6 +1834,9 @@ void sgl_obj_set_layout(sgl_obj_t *obj, sgl_layout_desc_t *desc)
  */
 static inline void draw_obj_slice(sgl_obj_t *obj, sgl_surf_t *surf)
 {
+#if CONFIG_SGL_PROFILER
+    uint32_t draw_start = sgl_profiler_now();
+#endif
     int top = 0;
     sgl_event_t evt;
     sgl_obj_t *stack[SGL_OBJ_DEPTH_MAX];
@@ -1883,6 +1886,10 @@ static inline void draw_obj_slice(sgl_obj_t *obj, sgl_surf_t *surf)
 
 #if (CONFIG_SGL_MONITOR_TRACE)
     sgl_monitor_trace(surf);
+#endif
+#if CONFIG_SGL_PROFILER
+    sgl_profiler_submit(sgl_system.fbdev.fb_emit, draw_start,
+                        (uint32_t)(surf->x2 - surf->x1 + 1) * (surf->y2 - surf->y1 + 1));
 #endif
     /* flush dirty area into screen */
     sgl_fbdev_flush_area((sgl_area_t*)surf, surf->buffer);
@@ -1954,6 +1961,25 @@ static inline void sgl_dirty_area_harvest(sgl_obj_t *obj)
 }
 
 /**
+ * @brief Wait for one reusable framebuffer, measuring only a blocked wait.
+ * @param fbdev Framebuffer device.
+ * @return None.
+ */
+static inline void wait_for_buffer(sgl_fbdev_t *fbdev)
+{
+#if CONFIG_SGL_PROFILER
+    if (!sgl_fbdev_flush_wait_ready(fbdev)) {
+        return;
+    }
+    uint32_t start = sgl_profiler_now();
+#endif
+    while (sgl_fbdev_flush_wait_ready(fbdev));
+#if CONFIG_SGL_PROFILER
+    sgl_profiler_wait(start);
+#endif
+}
+
+/**
  * @brief sgl to draw complete frame
  * @param fbdev point to  frame buffer device
  * @param dirty_area point to dirty area
@@ -1996,6 +2022,9 @@ static inline void sgl_draw_task(sgl_fbdev_t *fbdev, sgl_area_t *dirty_area, uin
         /* check dirty area, ensure it is valid */
         SGL_ASSERT(dirty->x1 >= 0 && dirty->y1 >= 0 && dirty->x2 < SGL_SCREEN_WIDTH && dirty->y2 < SGL_SCREEN_HEIGHT);
 
+#if CONFIG_SGL_PROFILER
+        sgl_profiler_area();
+#endif
 #if (!CONFIG_SGL_USE_FBDEV_VRAM)
         uint16_t draw_h = 0;
         surf->h = dirty->y2 - dirty->y1 + 1;
@@ -2010,7 +2039,7 @@ static inline void sgl_draw_task(sgl_fbdev_t *fbdev, sgl_area_t *dirty_area, uin
             surf->y2 = surf->y1 + draw_h - 1;
 
             /* wait until at least one framebuffer buffer is ready */
-            while (sgl_fbdev_flush_wait_ready(fbdev));
+            wait_for_buffer(fbdev);
 
             /* draw into the ready buffer, switch if the emitting one is not ready */
             if (fbdev->fbinfo.buffer[1] != NULL && !(fbdev->fb_ready & (1 << fbdev->fb_emit))) {
@@ -2027,7 +2056,7 @@ static inline void sgl_draw_task(sgl_fbdev_t *fbdev, sgl_area_t *dirty_area, uin
         }
 #else
         /* wait current framebuffer for ready */
-        while (sgl_fbdev_flush_wait_ready(fbdev));
+        wait_for_buffer(fbdev);
         draw_obj_slice(head, surf);
 #endif
     }
@@ -2075,6 +2104,9 @@ void sgl_task_handler_sync(void)
     /* draw all object into screen */
     sgl_draw_task(&sgl_system.fbdev, sgl_system.fbdev.dirty, sgl_system.fbdev.dirty_num);
 
+#if CONFIG_SGL_PROFILER
+    sgl_profiler_end();
+#endif
     /* clear dirty area and fullscreen flag */
     sgl_system.fbdev.dirty_num = 0;
 }

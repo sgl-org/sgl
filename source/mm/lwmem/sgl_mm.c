@@ -8,6 +8,9 @@
 
 #include <stdint.h>
 #include <sgl_mm.h>
+#if CONFIG_SGL_PROFILER
+#include <sgl_profiler.h>
+#endif
 #include "lwmem.h"
 #include <sgl_log.h>
 #include <sgl_cfgfix.h>
@@ -91,6 +94,9 @@ void sgl_mm_add_pool(void *mem_start, size_t len)
 void* sgl_malloc(size_t size)
 {
     void *p = lwmem_malloc(size);
+#if CONFIG_SGL_PROFILER
+    sgl_profiler_heap_sample(g_heap_total - lwmem_default.mem_available_bytes);
+#endif
     if (!p)
         SGL_LOG_ERROR("out of memory");
     return p;
@@ -99,6 +105,9 @@ void* sgl_malloc(size_t size)
 void* sgl_realloc(void *p, size_t size)
 {
     void *np = lwmem_realloc(p, size);
+#if CONFIG_SGL_PROFILER
+    sgl_profiler_heap_sample(g_heap_total - lwmem_default.mem_available_bytes);
+#endif
     if (!np)
         SGL_LOG_ERROR("out of memory");
     return np;

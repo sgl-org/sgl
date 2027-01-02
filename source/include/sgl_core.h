@@ -27,6 +27,9 @@
 #include <stdint.h>
 #include <stdarg.h>
 #include <sgl_cfgfix.h>
+#if CONFIG_SGL_PROFILER
+#include <sgl_profiler.h>
+#endif
 #include <sgl_math.h>
 #include <sgl_log.h>
 #include <sgl_list.h>
@@ -693,6 +696,9 @@ static inline void sgl_fbdev_flush_ready(void)
     sgl_fbdev_t *fb = &sgl_system.fbdev;
     uint8_t ready = fb->fb_ready & 0x3;
     uint8_t bit = (ready == 0) ? (fb->fb_emit ^ 1) : (ready & 1);
+#if CONFIG_SGL_PROFILER
+    sgl_profiler_ready(CONFIG_SGL_USE_FBDEV_VRAM ? 0 : bit);
+#endif
     fb->fb_ready |= (1 << bit);
 }
 

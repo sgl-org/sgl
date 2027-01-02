@@ -95,6 +95,10 @@ extern "C" {
 #define CONFIG_SGL_DIRTY_AREA_TRACE_COLOR                          sgl_rgb(0, 0, 0)  /* Dirty region debug trace color */
 #endif
 
+#ifndef CONFIG_SGL_PROFILER
+#define CONFIG_SGL_PROFILER 0
+#endif
+
 #ifndef CONFIG_SGL_MONITOR_TRACE
 #define CONFIG_SGL_MONITOR_TRACE                                   (0)  /* Monitor debug trace */
 #endif
