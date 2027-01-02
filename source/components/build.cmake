@@ -26,6 +26,10 @@ set(SGL_SOURCE
     ${CMAKE_CURRENT_LIST_DIR}/timer/sgl_timer.c
 )
 
+if(SGL_PROFILER)
+    list(APPEND SGL_SOURCE ${CMAKE_CURRENT_LIST_DIR}/profiler/sgl_profiler.c)
+endif()
+
 if(SGL_PAGE_MANAGER)
     list(APPEND SGL_SOURCE ${CMAKE_CURRENT_LIST_DIR}/page_manager/sgl_page_manager.c)
 endif()

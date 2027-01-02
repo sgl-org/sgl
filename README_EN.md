@@ -504,6 +504,8 @@ and each ships with example source:
 
 ## 🛠 Companion Tools
 
+The optional [frame profiler](source/components/profiler/README.md) tracks rendering, buffer waits, flush completions, submitted pixels and SGL heap usage. Enable it with `-DSGL_PROFILER=ON`.
+
 | Tool | Location | Description |
 |:---|:---|:---|
 | Font converter | [sgl_font_conv_cli](../sgl_font_conv_cli/) | FreeType-based; converts TTF/OTF into SGL fonts with RLE compression and Chinese charset support |

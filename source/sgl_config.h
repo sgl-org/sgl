@@ -21,6 +21,7 @@
 #define  CONFIG_SGL_FONT_COMPRESSED                        0  
 #define  CONFIG_SGL_FLASH_FONT                             1
 #define  CONFIG_SGL_FLASH_FONT_CACHE_SIZE                  1024  
+#define  CONFIG_SGL_PROFILER                               0
 #define  CONFIG_SGL_PAGE_MANAGER                           0
 #define  CONFIG_SGL_BOOT_LOGO                              1
 #define  CONFIG_SGL_HEAP_ALGO                              lwmem  

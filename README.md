@@ -595,6 +595,8 @@ void my_mouse_scan(void)
 
 ## 🛠 配套工具
 
+[轻量级性能分析器](source/components/profiler/README.md)默认关闭。启用 `SGL_PROFILER` 后可统计绘制、缓冲等待、刷屏完成、刷新像素及 SGL 堆峰值。
+
 | 工具 | 位置 | 说明 |
 |:---|:---|:---|
 | 字体取模工具 | [sgl_font_conv_cli](../sgl_font_conv_cli/) | 基于 FreeType，将 TTF/OTF 转为 SGL 字体，支持 RLE 压缩与中文字符集 |
