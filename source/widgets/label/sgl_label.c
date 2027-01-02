@@ -30,6 +30,7 @@
 #include <sgl_cfgfix.h>
 #include <string.h>
 #include "sgl_label.h"
+#include "sgl_label_storage.h"
 
 /**
  * @brief to update text of the label
@@ -89,7 +90,7 @@ static void sgl_label_construct_cb(sgl_surf_t *surf, sgl_obj_t* obj, sgl_event_t
             sgl_free((void*)label->text);
         }
         if (label->long_mode) {
-            sgl_anim_delete(sgl_anim_get_by_obj(obj));
+            sgl_anim_delete_by_obj(obj);
         }
     }
 }
@@ -138,7 +139,8 @@ void sgl_label_set_text(sgl_obj_t *obj, const char *text)
     text_length = sgl_font_get_string_width(text, label->font);
     sgl_label_update_area(label, text_length, &area);
     label->text_length = text_length;
-    label->text = (char*)text;
+    label->dynamic = sgl_label_replace_storage(&label->text, &label->text_capacity,
+                                               label->dynamic, text, 0);
     sgl_obj_update_area(&area);
 }
 
@@ -152,10 +154,12 @@ void sgl_label_set_text(sgl_obj_t *obj, const char *text)
 void sgl_label_set_text_buffer(sgl_obj_t *obj, char *buf, uint16_t buf_size)
 {
     sgl_label_t *label = sgl_container_of(obj, sgl_label_t, obj);
-    label->text = buf;
-    label->dynamic = 0;
-    label->text_capacity = buf_size;
-    buf[0] = '\0';
+    if (!buf || !buf_size) {
+        return;
+    }
+    label->dynamic = sgl_label_replace_storage(&label->text, &label->text_capacity,
+                                               label->dynamic, buf, buf_size);
+    label->text[0] = '\0';
 }
 
 /**
@@ -173,7 +177,7 @@ void sgl_label_set_text_fmt(sgl_obj_t *obj, const char *fmt, ...)
     sgl_area_t area = SGL_AREA_INVALID;
     sgl_label_t *label = sgl_container_of(obj, sgl_label_t, obj);
 
-    if (!label->text) {
+    if (!label->text || !label->text_capacity) {
         return;
     }
 
@@ -375,7 +379,7 @@ void sgl_label_set_long_mode(sgl_obj_t *obj, uint32_t speed, bool flag)
         }
     } else {
         if (label->long_mode) {
-            sgl_anim_delete(sgl_anim_get_by_obj(obj));
+            sgl_anim_delete_by_obj(obj);
         }
 		label->long_mode = 0;
     }

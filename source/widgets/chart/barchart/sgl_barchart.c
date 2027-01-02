@@ -566,7 +566,13 @@ static void sgl_barchart_draw_series(sgl_surf_t *surf, sgl_obj_t *obj,
 static void sgl_barchart_construct_cb(sgl_surf_t *surf, sgl_obj_t *obj, sgl_event_t *evt)
 {
     sgl_barchart_t *chart = sgl_container_of(obj, sgl_barchart_t, obj);
-    if (evt->type != SGL_EVENT_DRAW_MAIN) return;
+    if (evt->type != SGL_EVENT_DRAW_MAIN) {
+        if (evt->type == SGL_EVENT_DESTROYED && chart->series) {
+            /* Only the descriptors are owned by the chart, not the data or labels. */
+            sgl_free(chart->series);
+        }
+        return;
+    }
     if (obj->area.x2 < surf->x1 || obj->area.x1 > surf->x2 || obj->area.y2 < surf->y1 || obj->area.y1 > surf->y2) return;
 
     sgl_area_t full_rect = obj->coords;

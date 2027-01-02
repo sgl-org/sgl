@@ -198,7 +198,10 @@ sgl_obj_t* sgl_gif_create(sgl_obj_t* parent)
     memset(gif, 0, sizeof(sgl_gif_t));
 
     sgl_obj_t *obj = &gif->obj;
-    sgl_obj_init(obj, parent);
+    if (sgl_obj_init(obj, parent) != 0) {
+        sgl_free(gif);
+        return NULL;
+    }
     obj->construct_fn = sgl_gif_construct_cb;
 
     /* memset() above already zeroed state / frame_interval_ms /
@@ -211,6 +214,7 @@ sgl_obj_t* sgl_gif_create(sgl_obj_t* parent)
     gif->img = sgl_img_create(obj);
     if (gif->img == NULL) {
         SGL_LOG_ERROR("sgl_gif_create: internal img child create failed");
+        sgl_obj_remove(obj);
         sgl_free(gif);
         return NULL;
     }

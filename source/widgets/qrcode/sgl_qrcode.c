@@ -121,8 +121,21 @@ sgl_obj_t* sgl_qrcode_create(sgl_obj_t* parent)
     /* set object all member to zero */
     memset(qrcode, 0, sizeof(sgl_qrcode_t));
 
+    /* Attach to the parent only after both allocations have succeeded. */
+    qrcode->qrcode.version = CONFIG_SGL_QRCODE_QR_VERSION_MAX;
+    qrcode->data = sgl_malloc(qrcode_getBufferSize(qrcode->qrcode.version));
+    if (qrcode->data == NULL) {
+        sgl_free(qrcode);
+        SGL_LOG_ERROR("sgl_qrcode_create: buffer allocation failed");
+        return NULL;
+    }
+
     sgl_obj_t *obj = &qrcode->obj;
-    sgl_obj_init(&qrcode->obj, parent);
+    if (sgl_obj_init(obj, parent) != 0) {
+        sgl_free(qrcode->data);
+        sgl_free(qrcode);
+        return NULL;
+    }
     sgl_obj_set_radius(obj, 0);
     sgl_obj_set_border_width(obj, 0);
     obj->construct_fn = sgl_qrcode_construct_cb;
@@ -132,14 +145,7 @@ sgl_obj_t* sgl_qrcode_create(sgl_obj_t* parent)
     qrcode->cell_color = SGL_COLOR_BLACK;
     qrcode->zone = SGL_QRCODE_ZONE_DEFAULT;
     qrcode->scale = SGL_QRCODE_SCALE_DEFAULT;
-    qrcode->qrcode.version = CONFIG_SGL_QRCODE_QR_VERSION_MAX;
     qrcode->qrcode.ecc = 0;
-
-    qrcode->data = sgl_malloc(qrcode_getBufferSize(qrcode->qrcode.version));
-    if (qrcode->data == NULL) {
-        SGL_LOG_ERROR("sgl_qrcode_set_version: malloc failed");
-        return NULL;
-    }
 
     return obj;
 }
@@ -157,13 +163,18 @@ void sgl_qrcode_set_version(sgl_obj_t *obj, uint8_t version)
         return;
     }
 
-    sgl_free(qrcode->data);
-    qrcode->qrcode.version = version;
-    qrcode->data = sgl_malloc(qrcode_getBufferSize(version));
-    if (qrcode->data == NULL) {
-        SGL_LOG_ERROR("sgl_qrcode_set_version: malloc failed");
+    uint8_t *data = sgl_realloc(qrcode->data, qrcode_getBufferSize(version));
+    if (data == NULL) {
+        SGL_LOG_ERROR("sgl_qrcode_set_version: resize failed");
         return;
     }
+
+    /* The old module grid is invalid until the next set_text(). */
+    qrcode->data = data;
+    qrcode->qrcode.modules = data;
+    qrcode->qrcode.size = 0;
+    qrcode->qrcode.version = version;
+    sgl_obj_set_dirty(obj);
 }
 
 /**
