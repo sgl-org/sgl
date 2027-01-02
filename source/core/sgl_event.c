@@ -80,7 +80,7 @@ static sgl_key_group_t *key_grp_active = NULL;
 #define grp_active_is_pressed()              (key_grp_active->pressed)
 /* a slot may be empty: sgl_key_group_remove_obj() clears it when the widget
  * destroys itself (msgbox and friends), so "focused" alone is not enough */
-#define grp_active_is_focused()              (key_grp_active->focused != -1 && \
+#define grp_active_is_focused()              (key_grp_active && key_grp_active->focused != -1 && \
                                               key_grp_active->obj[key_grp_active->focused] != NULL)
 #define grp_active_set_focused(index)        (key_grp_active->focused = index)
 #define grp_active_get_first()               (key_grp_active->obj[0])
@@ -319,6 +319,30 @@ static void sgl_get_move_info(sgl_event_t *evt)
  */
 void sgl_event_ctx_cleanup(struct sgl_obj *obj)
 {
+    /* Discard pending direct deliveries without moving the ring indices.
+     * Coordinate events (obj == NULL) still go through normal hit testing. */
+    const uint16_t end = evt_ctx.evtq.in;
+    for (uint16_t i = evt_ctx.evtq.out; i != end; ++i) {
+        sgl_event_t *pending = &evt_ctx.evtq.buffer[i & SGL_EVENT_QUEUE_SIZE_MASK];
+        if (pending->obj == obj) {
+            pending->obj = NULL;
+            pending->type = SGL_EVENT_NULL;
+        }
+    }
+    /* During subtree destruction, avoid focus callbacks into siblings
+     * that are also being discarded. The next input chooses a new focus. */
+    if (key_grp_active) {
+        for (uint16_t i = 0; i < key_grp_active->count; ++i) {
+            if (key_grp_active->obj[i] == obj) {
+                key_grp_active->obj[i] = NULL;
+                if (key_grp_active->focused == i) {
+                    key_grp_active->focused = -1;
+                    key_grp_active->editing = 0;
+                    key_grp_active->pressed = 0;
+                }
+            }
+        }
+    }
     if (evt_ctx.last_click == obj) {
         evt_ctx.last_click = NULL;
     }
@@ -374,6 +398,9 @@ void sgl_event_task(void)
 
     /* Get event from event queue */
     while (sgl_event_queue_pop(&evt) == 0) {
+        if (evt.type == SGL_EVENT_NULL) {
+            continue;
+        }
         obj = evt.obj;
 
         /* if obj is NULL, it means the event from the input device */
@@ -760,6 +787,9 @@ sgl_key_group_t* sgl_key_group_create(uint16_t max_num)
 void sgl_key_group_delete(sgl_key_group_t *group)
 {
     if (group != NULL) {
+        if (key_grp_active == group) {
+            key_grp_active = NULL;
+        }
         sgl_free(group);
     }
 }
@@ -907,6 +937,7 @@ void sgl_key_enter_pressed(void)
     if (!sgl_obj_is_editable(obj)) {
         sgl_event_t evt;
         event_type_callback(obj, &evt, SGL_EVENT_PRESSED);
+        if (!grp_active_is_focused() || grp_active_get_focused() != obj) return;
         key_grp_active->pressed = 1;
         key_grp_active->enter_start_ms = tick;  /* Record press start time for duration tracking */
     }
@@ -918,6 +949,7 @@ void sgl_key_enter_pressed(void)
         else {
             sgl_event_t evt;
             event_type_callback(obj, &evt, SGL_EVENT_PRESSED);
+            if (!grp_active_is_focused() || grp_active_get_focused() != obj) return;
             key_grp_active->pressed = 1;
             key_grp_active->enter_start_ms = tick;  /* Record timestamp for duration tracking */
         }
@@ -954,6 +986,9 @@ void sgl_key_enter_released(void)
         if (grp_active_is_focused() && grp_active_get_focused() == obj) {
             event_type_callback(obj, &evt, SGL_EVENT_RELEASED);
         }
+        if (!key_grp_active) {
+            return;
+        }
         key_grp_active->pressed = 0;
 
         if (sgl_key_get_signal(&evt) == SGL_EVENT_DESTROYED) {
@@ -975,7 +1010,7 @@ void sgl_key_esc(void)
     if (grp_active_is_editing()) {
         sgl_event_t evt;
         event_type_callback(grp_active_get_focused(), &evt, SGL_EVENT_KEY_ESC);
-        if (sgl_key_get_signal(&evt) != SGL_EVENT_KEY_CANCEL) {
+        if (key_grp_active && sgl_key_get_signal(&evt) != SGL_EVENT_KEY_CANCEL) {
             key_grp_active->editing = 0;
         }
     }

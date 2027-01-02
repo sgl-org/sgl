@@ -566,4 +566,8 @@ static void sgl_piechart_construct_cb(sgl_surf_t *surf, sgl_obj_t* obj, sgl_even
             sgl_piechart_draw_legend(surf, obj, pie, &legend_rect);
         }
     }
+    else if (evt->type == SGL_EVENT_DESTROYED && pie->slices) {
+        /* Slice labels belong to the caller. */
+        sgl_free(pie->slices);
+    }
 }

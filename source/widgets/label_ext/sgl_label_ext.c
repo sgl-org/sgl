@@ -31,6 +31,7 @@
 #include <string.h>
 #include <stdarg.h>
 #include "sgl_label_ext.h"
+#include "../label/sgl_label_storage.h"
 
 /**
  * @brief compute the un-rotated content box (text + offset) in absolute coords
@@ -496,15 +497,12 @@ void sgl_label_ext_set_text(sgl_obj_t *obj, const char *text)
 {
     sgl_label_ext_t *label_ext = sgl_container_of(obj, sgl_label_ext_t, obj);
 
-    if (label_ext->text && strcmp(text, label_ext->text) == 0) {
+    if (label_ext->text == text) {
         return;
     }
 
-    label_ext->text = (char*)text;
-    /* the widget no longer owns a writable buffer: fmt updates would write
-     * through a possibly read-only pointer, so drop the stale metadata */
-    label_ext->dynamic = 0;
-    label_ext->text_capacity = 0;
+    label_ext->dynamic = sgl_label_replace_storage(&label_ext->text, &label_ext->text_capacity,
+                                                   label_ext->dynamic, text, 0);
 
     /* recompute the bounding box, invalidate it and schedule redraw */
     sgl_label_ext_update_coords(label_ext);
@@ -521,10 +519,12 @@ void sgl_label_ext_set_text(sgl_obj_t *obj, const char *text)
 void sgl_label_ext_set_text_buffer(sgl_obj_t *obj, char *buf, uint16_t buf_size)
 {
     sgl_label_ext_t *label_ext = sgl_container_of(obj, sgl_label_ext_t, obj);
-    label_ext->text = buf;
-    label_ext->dynamic = 0;
-    label_ext->text_capacity = buf_size;
-    buf[0] = '\0';
+    if (!buf || !buf_size) {
+        return;
+    }
+    label_ext->dynamic = sgl_label_replace_storage(&label_ext->text, &label_ext->text_capacity,
+                                                   label_ext->dynamic, buf, buf_size);
+    label_ext->text[0] = '\0';
 }
 
 /**

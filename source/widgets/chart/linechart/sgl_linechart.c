@@ -902,6 +902,10 @@ static void sgl_linechart_construct_cb(sgl_surf_t *surf, sgl_obj_t* obj, sgl_eve
     sgl_linechart_t *chart = sgl_container_of(obj, sgl_linechart_t, obj);
 
     if (evt->type != SGL_EVENT_DRAW_MAIN) {
+        if (evt->type == SGL_EVENT_DESTROYED && chart->series) {
+            /* Only the descriptors are owned by the chart, not the data or labels. */
+            sgl_free(chart->series);
+        }
         return;
     }
 

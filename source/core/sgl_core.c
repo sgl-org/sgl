@@ -1030,6 +1030,20 @@ static void sgl_obj_cleanup(sgl_obj_t *obj)
     /* check construct function */
     SGL_ASSERT(obj->construct_fn != NULL);
     obj->construct_fn(NULL, obj, &evt);
+
+    /* Widgets may have disposed of their private animations above. Detach
+     * remaining object actions, including concurrent transitions. Keep
+     * caller-owned animation storage alive for reuse by the application. */
+    sgl_anim_t *anim;
+    while ((anim = sgl_anim_get_by_obj(obj)) != NULL) {
+        if (anim->auto_free) {
+            sgl_anim_delete(anim);
+        }
+        else {
+            sgl_anim_stop(anim);
+            sgl_anim_set_data(anim, NULL);
+        }
+    }
     sgl_free(obj);
 }
 
@@ -1057,6 +1071,9 @@ static void sgl_obj_free_chain(sgl_obj_t *obj)
         if (obj->child != NULL) {
             stack[top++] = obj->child;
         }
+        /* The parent may already have been released. Do not reflow
+         * siblings (e.g. toasts) while discarding the entire subtree. */
+        obj->parent = NULL;
         sgl_obj_cleanup(obj);
     }
 }

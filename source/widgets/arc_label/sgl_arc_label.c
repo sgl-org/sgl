@@ -30,6 +30,7 @@
 #include <sgl_cfgfix.h>
 #include <string.h>
 #include "sgl_arc_label.h"
+#include "../label/sgl_label_storage.h"
 
 /**
  * @brief to update text area of the arc label
@@ -252,7 +253,8 @@ void sgl_arc_label_set_text(sgl_obj_t *obj, const char *text)
     else {
         sgl_arc_label_update_area(label, text, &area);
     }
-    label->text = (char*)text;
+    label->dynamic = sgl_label_replace_storage(&label->text, &label->text_capacity,
+                                               label->dynamic, text, 0);
     sgl_obj_update_area(&area);
 }
 
@@ -267,10 +269,12 @@ void sgl_arc_label_set_text(sgl_obj_t *obj, const char *text)
 void sgl_arc_label_set_text_buffer(sgl_obj_t *obj, char *buf, uint16_t buf_size)
 {
     sgl_arc_label_t *label = sgl_container_of(obj, sgl_arc_label_t, obj);
-    label->text = buf;
-    label->dynamic = 0;
-    label->text_capacity = buf_size;
-    buf[0] = '\0';
+    if (!buf || !buf_size) {
+        return;
+    }
+    label->dynamic = sgl_label_replace_storage(&label->text, &label->text_capacity,
+                                               label->dynamic, buf, buf_size);
+    label->text[0] = '\0';
 }
 
 
@@ -287,7 +291,7 @@ void sgl_arc_label_set_text_fmt(sgl_obj_t *obj, const char *fmt, ...)
     sgl_area_t area = SGL_AREA_INVALID, new_area = SGL_AREA_INVALID;
     sgl_arc_label_t *label = sgl_container_of(obj, sgl_arc_label_t, obj);
 
-    if (!label->text) {
+    if (!label->text || !label->text_capacity) {
         return;
     }
 

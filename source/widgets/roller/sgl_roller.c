@@ -393,17 +393,21 @@ void sgl_roller_set_option_dynamic(sgl_obj_t *obj, const char *text)
 {
     sgl_roller_t *roller = sgl_container_of(obj, sgl_roller_t, obj);
 
-    roller_free_dynamic_text(roller);
-
-    int len = (int)strlen(text);
-    char *buf = sgl_malloc(len + 1);
-    if (!buf) {
-        SGL_LOG_ERROR("sgl_roller_set_option_dynamic: malloc failed");
-        return;
+    /* Preserve the current options and selection if the new text does not fit. */
+    size_t len = strlen(text) + 1;
+    if (roller->dynamic_text && len <= strlen(roller->opt_text) + 1) {
+        memmove(roller->opt_text, text, len);
     }
-    memcpy(buf, text, len + 1);
-    roller->opt_text = buf;
-    roller->dynamic_text = 1;
+    else {
+        char *buf = roller->dynamic_text ? sgl_realloc(roller->opt_text, len) : sgl_malloc(len);
+        if (!buf) {
+            SGL_LOG_ERROR("sgl_roller_set_option_dynamic: allocation failed");
+            return;
+        }
+        memcpy(buf, text, len);
+        roller->opt_text = buf;
+        roller->dynamic_text = 1;
+    }
     roller->item_selected = 0;
     roller_update_item_count(roller);
     sgl_scroll_anim_stop(&roller->sc);

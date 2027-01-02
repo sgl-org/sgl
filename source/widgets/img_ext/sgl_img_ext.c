@@ -94,18 +94,19 @@ static inline void blend_pixel(sgl_color_t *dst, sgl_color_t src, uint8_t pix_op
  * Decodes a 2x2 pixel neighborhood and interpolates using fixed-point
  * fractional coordinates, matching the logic of sgl_draw_biln_color.
  *
- * @param pixmap  Source pixmap descriptor
+ * @param img_ext Source image and optional flash reader
  * @param buf     Pixmap pixel buffer
  * @param fx      X coordinate in fixed-point (SGL_FIXED_SHIFT fraction bits)
  * @param fy      Y coordinate in fixed-point (SGL_FIXED_SHIFT fraction bits)
  * @param out_opa Pointer to receive the interpolated per-pixel opacity
  * @return Interpolated color
  */
-static inline sgl_color_t pixmap_biln_color(const sgl_pixmap_t *pixmap,
+static inline sgl_color_t pixmap_biln_color(const sgl_img_ext_t *img_ext,
                                              const uint8_t *buf,
                                              int32_t fx, int32_t fy,
                                              uint8_t *out_opa)
 {
+    const sgl_pixmap_t *pixmap = img_ext->pixmap;
     int32_t w = (int32_t)pixmap->width;
     int32_t h = (int32_t)pixmap->height;
 
@@ -126,9 +127,24 @@ static inline sgl_color_t pixmap_biln_color(const sgl_pixmap_t *pixmap,
 
     /* Offsets for the 2x2 neighborhood */
     size_t off00 = ((size_t)y0 * w + x0) * pix_byte;
-    size_t off01 = off00 + pix_byte;
-    size_t off10 = off00 + (size_t)w * pix_byte;
-    size_t off11 = off10 + pix_byte;
+    size_t stride = (size_t)w * pix_byte;
+    uint8_t samples[2 * 2 * 4];
+    if (img_ext->read != NULL) {
+        /* Read just the required 2x2 neighborhood. The last row or column
+         * may contain only one sample, so reuse the edge pixel below. */
+        size_t addr = (size_t)pixmap->bitmap.addr + off00;
+        uint32_t bytes = (x0 + 1 < w) ? 2u * pix_byte : pix_byte;
+        img_ext->read(addr, samples, bytes);
+        if (y0 + 1 < h) {
+            img_ext->read(addr + stride, samples + bytes, bytes);
+        }
+        buf = samples;
+        stride = bytes;
+        off00 = 0;
+    }
+    size_t off01 = off00 + (x0 + 1 < w ? pix_byte : 0);
+    size_t off10 = off00 + (y0 + 1 < h ? stride : 0);
+    size_t off11 = off10 + (off01 - off00);
 
     uint8_t opa00, opa01, opa10, opa11;
     sgl_color_t p00 = decode_pixel(pixmap, buf, off00, &opa00);
@@ -241,15 +257,11 @@ static void img_ext_update_coords(sgl_img_ext_t *img_ext)
 static void sgl_img_ext_construct_cb(sgl_surf_t *surf, sgl_obj_t* obj, sgl_event_t *evt)
 {
     sgl_img_ext_t *img_ext = sgl_container_of(obj, sgl_img_ext_t, obj);
-    if (!img_ext->pixmap) {
-        return;
-    }
-    const sgl_pixmap_t *pixmap = img_ext->pixmap;
-    uint8_t pix_byte = sgl_pixmal_get_pixel_bytes(pixmap);
-    uint8_t *pixmap_buf = (uint8_t*)pixmap->bitmap.array;
+    if (evt->type == SGL_EVENT_DRAW_MAIN && img_ext->pixmap != NULL) {
+        const sgl_pixmap_t *pixmap = img_ext->pixmap;
+        uint8_t pix_byte = sgl_pixmal_get_pixel_bytes(pixmap);
+        uint8_t *pixmap_buf = (uint8_t*)pixmap->bitmap.array;
 
-    switch (evt->type) {
-    case SGL_EVENT_DRAW_MAIN: {
         /* Simple draw mode: no rotation, no scaling (centered on widget) */
         if (img_ext->rotation == 0 && img_ext->scale_x == SGL_FIXED_ONE && img_ext->scale_y == SGL_FIXED_ONE) {
             /* Compute draw area centered on the widget */
@@ -271,10 +283,11 @@ static void sgl_img_ext_construct_cb(sgl_surf_t *surf, sgl_obj_t* obj, sgl_event
             }
 
             if (img_ext->read != NULL) {
-                if (img_ext->flash_buffer == NULL) {
-                    img_ext->flash_buffer = (uint8_t*)sgl_malloc(pix_byte * (clip.x2 - clip.x1 + 1));
+                /* This scratch row belongs only to the current clipped blit. */
+                pixmap_buf = sgl_malloc(pix_byte * (clip.x2 - clip.x1 + 1));
+                if (pixmap_buf == NULL) {
+                    return;
                 }
-                pixmap_buf = img_ext->flash_buffer;
             }
 
             sgl_color_t *buf = sgl_surf_get_buf(surf, clip.x1 - surf->x1, clip.y1 - surf->y1);
@@ -324,12 +337,6 @@ static void sgl_img_ext_construct_cb(sgl_surf_t *surf, sgl_obj_t* obj, sgl_event
 
         if (!sgl_surf_clip(surf, &obj->coords, &clip)) {
             return;
-        }
-
-        /* Allocate temporary buffer if external read callback is set */
-        if (img_ext->read != NULL && img_ext->flash_buffer != NULL) {
-            img_ext->flash_buffer = (uint8_t*)sgl_malloc(pix_byte * (clip.x2 - clip.x1 + 1));
-            pixmap_buf = img_ext->flash_buffer;
         }
 
         sgl_color_t *dst = sgl_surf_get_buf(surf, clip.x1 - surf->x1, clip.y1 - surf->y1);
@@ -394,13 +401,8 @@ static void sgl_img_ext_construct_cb(sgl_surf_t *surf, sgl_obj_t* obj, sgl_event
                     int32_t bx = (src_x_fixed < 0) ? 0 : (src_x_fixed > max_x_fp - (1 << SGL_FIXED_SHIFT)) ? max_x_fp - (1 << SGL_FIXED_SHIFT) : src_x_fixed;
                     int32_t by = (src_y_fixed < 0) ? 0 : (src_y_fixed > max_y_fp - (1 << SGL_FIXED_SHIFT)) ? max_y_fp - (1 << SGL_FIXED_SHIFT) : src_y_fixed;
 
-                    if (img_ext->read != NULL) {
-                        size_t row_offset = (size_t)(by >> SGL_FIXED_SHIFT) * pixmap->width * pix_byte;
-                        img_ext->read((size_t)(pixmap->bitmap.addr + row_offset),
-                                      pixmap_buf, pix_byte * pixmap->width * 2);
-                    }
                     uint8_t pix_opa;
-                    sgl_color_t color = pixmap_biln_color(pixmap, pixmap_buf, bx, by, &pix_opa);
+                    sgl_color_t color = pixmap_biln_color(img_ext, pixmap_buf, bx, by, &pix_opa);
                     /* Apply edge coverage to per-pixel alpha */
                     pix_opa = (uint8_t)(((uint32_t)pix_opa * edge_cov) >> 8);
                     blend_pixel(blend, color, pix_opa, img_ext->alpha);
@@ -413,13 +415,16 @@ static void sgl_img_ext_construct_cb(sgl_surf_t *surf, sgl_obj_t* obj, sgl_event
                         src_y < 0 || src_y >= pixmap->height) {
                         continue;
                     }
+                    size_t offset = ((size_t)src_y * pixmap->width + src_x) * pix_byte;
+                    uint8_t sample[4];
+                    const uint8_t *src = pixmap_buf;
                     if (img_ext->read != NULL) {
-                        size_t row_offset = (size_t)src_y * pixmap->width * pix_byte;
-                        img_ext->read((size_t)(pixmap->bitmap.addr + row_offset), pixmap_buf, pix_byte * pixmap->width);
+                        img_ext->read((size_t)pixmap->bitmap.addr + offset, sample, pix_byte);
+                        src = sample;
+                        offset = 0;
                     }
-                    size_t offset = (size_t)src_y * pixmap->width * pix_byte + (size_t)src_x * pix_byte;
                     uint8_t pix_opa;
-                    sgl_color_t color = decode_pixel(pixmap, pixmap_buf, offset, &pix_opa);
+                    sgl_color_t color = decode_pixel(pixmap, src, offset, &pix_opa);
                     if (pix_opa != SGL_ALPHA_MAX) {
                         *blend = sgl_color_mixer(color, *blend, pix_opa);
                     } else {
@@ -430,15 +435,6 @@ static void sgl_img_ext_construct_cb(sgl_surf_t *surf, sgl_obj_t* obj, sgl_event
             }
             dst += surf->w;
         }
-    }
-    break;
-
-    case SGL_EVENT_DESTROYED:
-        if (img_ext->flash_buffer != NULL) {
-            sgl_free(img_ext->flash_buffer);
-        }
-    break;
-    default: return;
     }
 }
 
